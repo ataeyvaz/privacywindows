@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PrivacyWindows.Core/PrivacyWindows.Core.csproj" />
+    <Project Path="src/PrivacyWindows.Service/PrivacyWindows.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PrivacyWindows.Tests/PrivacyWindows.Tests.csproj" />
+  </Folder>
+</Solution>
