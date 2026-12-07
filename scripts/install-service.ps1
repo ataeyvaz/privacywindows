@@ -5,6 +5,7 @@
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path $PSScriptRoot -Parent
 $out     = 'C:\Program Files\PrivacyWindows'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'   # dotnet aracının telemetrisini kapat
 $staging = Join-Path $env:TEMP 'PrivacyWindows-publish'
 
 # 1) Önce derle (servis çalışırken, ayrı klasöre). Hata varsa hiçbir şeye dokunmadan dur.

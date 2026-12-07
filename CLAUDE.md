@@ -27,8 +27,12 @@ src/PrivacyWindows.Core/            Platformdan bağımsız mantık: kanıt deft
 src/PrivacyWindows.Service/         Windows servisi (Worker SDK), izleme modülleri buraya
   Program.cs                        Servis kaydı, DI, veri yolu C:\ProgramData\PrivacyWindows
   Worker.cs                         start/stop/heartbeat
+  Capability/                       ConsentStore okuyucu + kayıt bildirimi (kamera/mik/konum)
+  Etw/                              Tek ETW oturumu: süreç, ağ, DNS
 tests/PrivacyWindows.Tests/         xUnit testleri
 scripts/install-service.ps1         Yayınla + servisi kur (yönetici)
+kur.bat                             Çift tık: servisi kur/güncelle (UAC ister)
+calistir.bat                        Çift tık: geliştirme modu, ayrı dev defteri, konsolda
 ```
 Planlanan: `src/PrivacyWindows.Tray/` (tepsi + panel, servisin DB'sini salt-okur açar).
 

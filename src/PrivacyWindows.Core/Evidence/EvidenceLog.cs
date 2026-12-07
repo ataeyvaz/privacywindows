@@ -68,11 +68,43 @@ public sealed class EvidenceLog : IDisposable
     /// </summary>
     public EvidenceEvent Append(string kind, string source, string payload, DateTime? timestampUtc = null)
     {
-        var ticks = (timestampUtc ?? DateTime.UtcNow).ToUniversalTime().Ticks;
+        lock (_writeLock) return AppendLocked(kind, source, payload, timestampUtc, null);
+    }
+
+    /// <summary>
+    /// Birden çok olayı tek işlemde (transaction) ekler: diske tek seferde yazılır, zincir sırası korunur.
+    /// Ağ akışı özetleri gibi toplu kayıtlar için kullanılır. İşlem yarıda kalırsa hiçbiri yazılmaz.
+    /// </summary>
+    /// <returns>Eklenen kayıt sayısı.</returns>
+    public int AppendBatch(IReadOnlyList<(string Kind, string Source, string Payload)> events, DateTime? timestampUtc = null)
+    {
+        if (events.Count == 0) return 0;
         lock (_writeLock)
+        {
+            var startHash = _lastHash;
+            using var tx = _connection.BeginTransaction();
+            try
+            {
+                foreach (var (kind, source, payload) in events)
+                    AppendLocked(kind, source, payload, timestampUtc, tx);
+                tx.Commit();
+            }
+            catch
+            {
+                _lastHash = startHash; // geri alınan kayıtların hash'i zincire girmesin
+                throw;
+            }
+            return events.Count;
+        }
+    }
+
+    private EvidenceEvent AppendLocked(string kind, string source, string payload, DateTime? timestampUtc, SqliteTransaction? tx)
+    {
+        var ticks = (timestampUtc ?? DateTime.UtcNow).ToUniversalTime().Ticks;
         {
             var hash = ComputeHash(_lastHash, ticks, kind, source, payload);
             using var insert = _connection.CreateCommand();
+            insert.Transaction = tx;
             insert.CommandText = """
                 INSERT INTO evidence (ts_ticks, kind, source, payload, prev_hash, hash)
                 VALUES ($ts, $kind, $source, $payload, $prev, $hash);

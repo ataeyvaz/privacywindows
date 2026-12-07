@@ -76,6 +76,17 @@ public sealed class EvidenceLogTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Toplu_ekleme_zinciri_korur()
+    {
+        using var log = new EvidenceLog(_dbPath);
+        log.Append("a", "s", "{}");
+        Assert.Equal(3, log.AppendBatch([("b", "s", "{}"), ("c", "s", "{}"), ("d", "s", "{}")]));
+        log.Append("e", "s", "{}");
+        Assert.Null(log.Verify());
+        Assert.Equal(0, log.AppendBatch([]));
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

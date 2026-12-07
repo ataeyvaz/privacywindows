@@ -7,20 +7,19 @@ Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışı
 |---|---|---|---|
 | 0.1 İskelet | Çözüm, Core/Service/Tests, .NET 10 | Kuruldu, derleniyor | ✅ |
 | 0.2 Kanıt defteri | SQLite + SHA-256 zinciri, kurcalama tespiti | `EvidenceLog` + 4 test | ✅ |
-| 0.3 Açılışta başlama | Windows servisi, auto start, çökerse yeniden başlat | `Worker` (start/stop/heartbeat) + `install-service.ps1` | ✅ 2026-12-07 kuruldu: Running, Auto, LocalSystem, failure=restart×3; defterde start+heartbeat, zincir sağlam; `service.stop` kaydı doğrulandı. ⏳ bilgisayarı yeniden başlatma denenmedi |
+| 0.3 Açılışta başlama | Windows servisi, auto start, çökerse yeniden başlat | `Worker` (start/stop/heartbeat) + `install-service.ps1` | ✅ 2026-12-07 kuruldu: Running, Auto, LocalSystem, failure=restart×3; defterde start+heartbeat, zincir sağlam; `service.stop` kaydı doğrulandı. Yeniden başlatma testi geçti (defterden doğrulandı): 18:41:43 `service.stop`, açılış 18:54:13, 18:55:49 `service.start` (bootUptime 97 sn, `hives:1` → kullanıcı kovanı henüz yüklü değil, yani oturum açılmadan önce başladı) |
 | 1.1 Kamera/mikrofon/konum | ConsentStore izleme | Core: `ConsentEntry`, `ConsentDiff` (start/stop/izin/silinme/catchUp/baseline) + 8 test; Service: `ConsentStoreReader`, `RegistryChangeWatcher` (RegNotifyChangeKeyValue), `CapabilityMonitor` | ✅ 2026-12-07 canlı doğrulandı: Kamera aç → 1 sn içinde `privacy.access.start` (inUse), kapat → `stop` (20,1 sn). Servis arada yeniden kurulsa da stop doğru yakalandı, tekrar kayıt yok |
-| 1.2 Ağ (PID bazlı bayt) | ETW Kernel-Network | — | ⏳ |
-| 1.3 DNS (PID bazlı) | ETW DNS-Client | — | ⏳ |
-| 1.4 Süreç olayları | ETW Kernel-Process + imza | — | ⏳ |
+| 1.2–1.4 Ağ + DNS + süreç (birleşik) | Tek ETW oturumu | Core: `ProcessTable`, `FlowAggregator`, `DnsAggregator`, `NetworkRecords` + `EvidenceLog.AppendBatch`; Service: `Etw/EtwMonitor`, `Etw/NativeProcess`. Kayıtlar: `process.start/stop` (tek tek), `net.flow` + `dns.query` (5 dk özet, alan adı eşlemeli), `monitor.etw.stats` (kayıp olay sayısı) | ✅ 21 test, dev'de canlı denendi; 2026-12-07 23:15 asıl servise kuruldu (`monitor.etw.start` + ilk `etw.stats` lostEvents 0, zincir sağlam). RAM ws ~52 MB (hedef 40 → ölçüp konuşulacak) |
+| 1.4b Authenticode imza | Süreç başına imzalayan | — | ⏳ (katalog imzalı sistem dosyaları için CryptCATAdmin gerekir) |
 | 1.5 Tepsi + panel | Logları göster, defter doğrula | — | ⏳ |
 
-Son commit: — · Testler: `dotnet test PrivacyWindows.slnx` → 13/13 geçti
+Son commit: `58d516e` (iskelet + yetenek izleyici) · Testler: `dotnet test PrivacyWindows.slnx` → 21/21 geçti
 
 ## 2. Sıradaki işler (öncelik sırasıyla)
-1. Bilgisayarı yeniden başlat → oturum açmadan önceki `service.start` ve önceki oturumun `service.stop` kaydını kontrol et.
-2. 1.1 Kamera/mikrofon/konum izleyici (ConsentStore registry bildirimi).
-3. 1.2–1.3 ETW ağ + DNS (paket: `Microsoft.Diagnostics.Tracing.TraceEvent` — eklemeden önce kullanıcıya söyle).
-4. 1.4 Süreç olayları.
+1. RAM: ETW'li Release servis ws ~52 MB (eski sürüm ws 26,1 / private 9,5). Private bytes ölç; hedef aşılıyorsa TraceEvent yükünü azalt / Native AOT konuş.
+1b. Kısa ömürlü süreçlerin adı boş kalıyor (`pid:13248` gibi; olay incelemesinde kritik eksik). ProcessStart'taki ImageName kök nedeni (`--Diagnostics=true` şema kaydı) + süreç bitmeden ad yakalama.
+2. Oturum açıldıktan sonra kullanıcı kovanının izlenmeye alındığını doğrula (açılışta `hives:1`; kovan 5 dk taramada eklenmeli ama bunu gösteren kayıt yok → kovan eklenince `monitor.capability.hive` gibi bir kayıt düşünülebilir).
+3. 1.4b imza doğrulama.
 5. 1.5 Tepsi + panel.
 6. Faz 2: korelasyon motoru (Android'deki olay zinciri mantığı), tracker listesi, rapor.
 
@@ -38,6 +37,10 @@ Son commit: — · Testler: `dotnet test PrivacyWindows.slnx` → 13/13 geçti
 - 2026-12-07: Arayüz WinForms (tepsi + panel), kullanıcı onayladı.
 - 2026-12-07: Service projesi `net10.0-windows` (Registry/WinForms API'leri); Core platformdan bağımsız kalır.
 - 2026-12-07: Yetenek izleme: kayıt bildirimi + 5 dk güvenlik taraması; kapanan oturumun görüntüsü bellekte tutulur (tekrar girişte sahte "start" yazılmaz); servis kapalıyken olanlar açılışta `catchUp:true` ile yazılır.
+- 2026-12-07: Fazlar birleştirilebilir (kullanıcı: hızlı ilerleme). 1.2–1.4 tek ETW oturumunda yapıldı.
+- 2026-12-07: `Microsoft.Diagnostics.Tracing.TraceEvent` 4.0.2 eklendi (kullanıcı onayı). Bağımlılığı NETCore.Client yalnızca yerel IPC; telemetri yok.
+- 2026-12-07: Ağ/DNS paket başına deftere yazılmaz; program+uzak adres bazında 5 dk özet. Loopback yalnızca sayılır. ETW tamponu 4 MB; kayıp olay `monitor.etw.stats.lostEvents`.
+- 2026-12-07: Defter başına tek yazar (Global mutex, yol hash'i); geliştirme `--DataDir/--Instance=dev` ile ayrı defter + ayrı ETW oturumu.
 - 2026-12-07: RAM hedefi: servis boşta < 40 MB. Service csproj'de Workstation GC, ConcurrentGC kapalı, InvariantGlobalization. Ölçümler 2026-12-07: iskelet ws 38,8 / private 10 MB; +yetenek izleyici ws 41,8 / private 11,8 MB (ws'nin çoğu paylaşılan runtime sayfaları). İlk ETW modülünden sonra tekrar ölçülecek; aşarsa Native AOT (TraceEvent uyumu doğrulanmalı) konuşulur.
 
 ## 5. Açık sorular / bekleyenler
@@ -49,11 +52,24 @@ Son commit: — · Testler: `dotnet test PrivacyWindows.slnx` → 13/13 geçti
 |---|---|
 | Derle | `dotnet build PrivacyWindows.slnx` |
 | Test | `dotnet test PrivacyWindows.slnx` |
+| Geliştirme çalıştırma | `calistir.bat` çift tıkla (yönetici; ayrı dev defteri `C:\ProgramData\PrivacyWindows-dev`, özet 1 dk; Ctrl+C ile dur) |
 | Servisi kur / güncelle | `kur.bat` çift tıkla (yönetici izni ister); altında `scripts/install-service.ps1` |
 | Servis durumu | `Get-Service PrivacyWindows` |
 | Veri | `C:\ProgramData\PrivacyWindows\evidence.db` |
 
+## 6b. Olay kaydı: 2026-12-07 sahte Cloudflare (ClickFix) zararlısı
+- 18:26:57 kullanıcı sahte "robot değilim" sayfasının panoya koyduğu komutu çalıştırdı: explorer → cmd → curl `62.133.61.29` → `%TEMP%\Z136.ps1` (SHA-256 `a1534e73392254f41b7dc74cad75597a4e5482a2bd5c3c3834d6399c66c82e34`) → gizli powershell.
+- Betik (statik çözüldü, çalıştırılmadı): sahte "CloudTrust/Cloudflare" WPF penceresi + `http://62.133.61.29/yrjrs/tsrj.bba` AES-CBC şifreli shellcode'u indirip bellekte çalıştırma (VirtualAlloc/CreateThread).
+- İndirme arayüz iş parçacığını kilitledi → Windows 18:27:49 AppHang, 18:27:57 süreci kapattı (0xCFFFFFFF). İndirme 18:27:55'te bitti; shellcode en fazla ~2 sn.
+- Dev defterde (ETW, 18:30:44'e kadar) powershell'den giden veri yalnızca HTTP istekleri (76–85 B); başka bilinmeyen hedefe akış yok. Kalıcılık izi yok, Defender + Çevrimdışı tarama temiz. 18:30:44 sonrası ağ kaydı yok (asıl servis o sırada ETW'siz).
+- Yapılan: Z136.ps1 + munlq.txt silindi (kullanıcı onayı); güvenlik duvarı `Engel - ClickFix zararli sunucu 62.133.61.29` (giriş+çıkış). Kullanıcıya başka cihazdan şifre değişimi önerildi.
+- Ders: (a) izleme kesintisiz olmalı — asıl servis ETW'li kuruldu; (b) kısa ömürlü süreç adı eksikliği giderilmeli; (c) ileride: `explorer → cmd/powershell → curl/indir → gizli powershell` zinciri için uyarı (Faz 2 korelasyon).
+
 ## 7. Bilinen sorunlar ve tuzaklar
+- 2026-12-07 ETW ilk canlı deneme (dev, 6 dk): 764 kayıt, zincir sağlam, lostEvents 0, parseErrors 0. DNS gerçek programa atfediliyor (Code.exe, claude.exe, chrome.exe — svchost değil). Düzeltilenler: (a) Kernel-Network portları ağ bayt sırasında (47873=443), (b) UDP alımında uzak taraf saddr/sport, (c) process.start ImageName boş geldi → yedek `QueryFullProcessImageName`; kök neden `--Diagnostics=true` ile `monitor.etw.schema` kaydından bakılacak.
+- Chrome "Güvenli DNS" (DoH, burada OpenDNS 146.112.41.2) açıkken Chrome'un alan adları DNS-Client'ta görünmez; akışlar IP olarak kalır. Kullanıcı isterse Chrome ayarından kapatabilir; aksi halde SNI/başka yöntem gerekir (ağ isteği yok, araştırılacak).
+- İlk denemede görülen telemetri: claude.exe → datadoghq.com, VS Code eklentisi → otel.cline.bot, dotnet CLI → dc.services.visualstudio.com (calistir.bat/kur betiğinde DOTNET_CLI_TELEMETRY_OPTOUT=1 eklendi).
+- RAM (dev, Debug, ETW dahil): ws 51,8 / private 15,2 MB. Release kurulumunda yeniden ölçülecek.
 - Windows ConsentStore Start değerini erişim anında yazıyor (canlı doğrulandı, ~1 sn) → CLAUDE.md'deki "kapanışta güncellenebilir" endişesi kamera için geçersiz.
 - Kurulum çıktısındaki "Kurulan sürüm" derleme saatini gösterir (Copy-Item zamanı korur); kod değişmediyse eski saat görünür, hata değildir.
 - Geçiş anı: 17:33'te WhatsApp mikrofon kullanımı eski sürüm çalışırken oldu, defterde yok (tek seferlik).
