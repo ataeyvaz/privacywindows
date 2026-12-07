@@ -50,6 +50,7 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
     private TimeSpan FlushInterval => TimeSpan.FromMinutes(
         double.TryParse(config["FlushMinutes"], System.Globalization.CultureInfo.InvariantCulture, out var m) && m > 0 ? m : 5);
     private long _parseErrors;
+    private long _imageParseFailures; // ProcessStart ham verisinden yol okunamayan olay sayısı
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -154,6 +155,7 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
                 events = Interlocked.Exchange(ref _eventCount, 0),
                 lostEvents = lost - lastLost,
                 parseErrors = Interlocked.Exchange(ref _parseErrors, 0),
+                imageParseFailures = Interlocked.Exchange(ref _imageParseFailures, 0),
                 flows = flowRecords.Count,
                 dnsNames = dnsRecords.Count,
                 loopbackBytes = loopback,
@@ -257,11 +259,21 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
         if ((int)e.ID == 1)
         {
             var rawImage = e.PayloadByName("ImageName") as string ?? "";
-            // Olayda yol yoksa süreç henüz yaşıyorken Windows'tan sorulur.
+            var package = e.PayloadByName("PackageFullName") as string;
+            // TraceEvent v3'te SID alanında durup ImageName'i vermiyor: ham veriden kendimiz okuruz.
+            if (rawImage.Length == 0 && ProcessStartPayload.TryParse(e.EventData(), pid) is { } parsed)
+            {
+                rawImage = parsed.Image;
+                package ??= parsed.PackageFullName;
+            }
+            else if (rawImage.Length == 0)
+            {
+                Interlocked.Increment(ref _imageParseFailures);
+            }
+            // Son çare: süreç henüz yaşıyorsa Windows'a sor.
             var image = rawImage.Length > 0 ? NativeProcess.FromDevicePath(rawImage)
                 : NativeProcess.ImagePath(pid) ?? $"pid:{pid}";
             var ppid = ToInt(e.PayloadByName("ParentProcessID"));
-            var package = e.PayloadByName("PackageFullName") as string;
             var start = e.TimeStamp.ToUniversalTime();
             _processes.Add(new ProcessInfo(pid, image, ppid, start, string.IsNullOrEmpty(package) ? null : package));
 
@@ -278,7 +290,10 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
         else if ((int)e.ID == 2)
         {
             var info = _processes.Remove(pid);
-            var image = info?.Image ?? (e.PayloadByName("ImageName") as string ?? $"pid:{pid}");
+            // Stop olayı exe adını (yalnızca dosya adı) her zaman taşır: başlangıçta yol bulunamadıysa en azından ad yazılır.
+            var stopName = e.PayloadByName("ImageName") as string;
+            var image = info?.Image is { } known && !known.StartsWith("pid:", StringComparison.Ordinal) ? known
+                : !string.IsNullOrEmpty(stopName) ? stopName : $"pid:{pid}";
             var stop = e.TimeStamp.ToUniversalTime();
             _processRecords.Writer.TryWrite(("process.stop", image, JsonSerializer.Serialize(new
             {

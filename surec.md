@@ -2,7 +2,30 @@
 
 Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışıyoruz, sırada ne var.
 
-## 1. Neredeyiz
+## 0. Yol haritası (tek bakış) — toplam 16 iş, 7 bitti (~%45)
+**Faz 0 — Altyapı** ✅ 3/3
+- [x] İskelet · [x] Kanıt defteri (hash zinciri) · [x] Açılışta başlayan servis (yeniden başlatma testi dahil)
+
+**Faz 1 — Toplama (bilgisayar ne yapıyor?)** 🔄 4/7 ← ŞU AN BURADAYIZ
+- [x] Kamera/mikrofon/konum · [x] Ağ + DNS · [x] Süreç başlat/bitir
+- [x] Kısa ömürlü süreç adları (adsız kayıt %59 → %0, 2026-12-07)
+- [ ] RAM'i hedefe indir (şu an ~52 MB, hedef < 40) ← **sıradaki**
+- [ ] Programın imzası (kim yayımlamış?)
+- [ ] Oturum açılınca kullanıcı kovanının izlendiğini doğrula
+
+**Faz 2 — Görünür kılma (kullanıcı ne görüyor?)** ⏳ 0/3
+- [ ] Tepsi simgesi + panel (logları göster, defteri doğrula)
+- [ ] Anlık uyarı: şüpheli zincirler (ör. explorer → cmd → curl → gizli powershell = ClickFix)
+- [ ] Günlük/haftalık rapor (kim kameraya baktı, kim nereye veri gönderdi)
+
+**Faz 3 — Anlam çıkarma** ⏳ 0/2
+- [ ] Korelasyon motoru (Android'deki olay zinciri) + tracker/telemetri alan adı listesi
+- [ ] Saklama/arşiv politikası (disk sınırı, zinciri mühürleyerek arşivleme)
+
+**Faz 4 — Dağıtım** ⏳ 0/1
+- [ ] Kurulum paketi (tek tık kurulum/kaldırma) + kısa kullanım belgesi
+
+## 1. Neredeyiz (ayrıntı)
 | İş / modül | Hedef | Yapılan | Durum |
 |---|---|---|---|
 | 0.1 İskelet | Çözüm, Core/Service/Tests, .NET 10 | Kuruldu, derleniyor | ✅ |
@@ -13,11 +36,10 @@ Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışı
 | 1.4b Authenticode imza | Süreç başına imzalayan | — | ⏳ (katalog imzalı sistem dosyaları için CryptCATAdmin gerekir) |
 | 1.5 Tepsi + panel | Logları göster, defter doğrula | — | ⏳ |
 
-Son commit: `58d516e` (iskelet + yetenek izleyici) · Testler: `dotnet test PrivacyWindows.slnx` → 21/21 geçti
+Son commit: `4ce1ca4` (ETW ağ/DNS/süreç), GitHub'a push edildi · Testler: `dotnet test PrivacyWindows.slnx` → 21/21 geçti
 
 ## 2. Sıradaki işler (öncelik sırasıyla)
 1. RAM: ETW'li Release servis ws ~52 MB (eski sürüm ws 26,1 / private 9,5). Private bytes ölç; hedef aşılıyorsa TraceEvent yükünü azalt / Native AOT konuş.
-1b. Kısa ömürlü süreçlerin adı boş kalıyor (`pid:13248` gibi; olay incelemesinde kritik eksik). ProcessStart'taki ImageName kök nedeni (`--Diagnostics=true` şema kaydı) + süreç bitmeden ad yakalama.
 2. Oturum açıldıktan sonra kullanıcı kovanının izlenmeye alındığını doğrula (açılışta `hives:1`; kovan 5 dk taramada eklenmeli ama bunu gösteren kayıt yok → kovan eklenince `monitor.capability.hive` gibi bir kayıt düşünülebilir).
 3. 1.4b imza doğrulama.
 5. 1.5 Tepsi + panel.
@@ -66,6 +88,7 @@ Son commit: `58d516e` (iskelet + yetenek izleyici) · Testler: `dotnet test Priv
 - Ders: (a) izleme kesintisiz olmalı — asıl servis ETW'li kuruldu; (b) kısa ömürlü süreç adı eksikliği giderilmeli; (c) ileride: `explorer → cmd/powershell → curl/indir → gizli powershell` zinciri için uyarı (Faz 2 korelasyon).
 
 ## 7. Bilinen sorunlar ve tuzaklar
+- 2026-12-07 düzeltildi: TraceEvent, Kernel-Process ProcessStart v3'ü MandatoryLabel (SID) alanında ayrıştırmayı bırakıyor → ImageName/PackageFullName hiç gelmiyordu; asıl serviste süreç kayıtlarının %59'u `pid:…` idi. Çözüm: `Core/Processes/ProcessStartPayload` ham veriden okur (manifest düzeni, PID+SID doğrulamalı); yedekler QueryFullProcessImageName ve Stop olayının ImageName'i. Okunamayanlar `monitor.etw.stats.imageParseFailures`. Canlı: %0 adsız (`cmd`/`where`/`whoami` dahil).
 - 2026-12-07 ETW ilk canlı deneme (dev, 6 dk): 764 kayıt, zincir sağlam, lostEvents 0, parseErrors 0. DNS gerçek programa atfediliyor (Code.exe, claude.exe, chrome.exe — svchost değil). Düzeltilenler: (a) Kernel-Network portları ağ bayt sırasında (47873=443), (b) UDP alımında uzak taraf saddr/sport, (c) process.start ImageName boş geldi → yedek `QueryFullProcessImageName`; kök neden `--Diagnostics=true` ile `monitor.etw.schema` kaydından bakılacak.
 - Chrome "Güvenli DNS" (DoH, burada OpenDNS 146.112.41.2) açıkken Chrome'un alan adları DNS-Client'ta görünmez; akışlar IP olarak kalır. Kullanıcı isterse Chrome ayarından kapatabilir; aksi halde SNI/başka yöntem gerekir (ağ isteği yok, araştırılacak).
 - İlk denemede görülen telemetri: claude.exe → datadoghq.com, VS Code eklentisi → otel.cline.bot, dotnet CLI → dc.services.visualstudio.com (calistir.bat/kur betiğinde DOTNET_CLI_TELEMETRY_OPTOUT=1 eklendi).
