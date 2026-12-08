@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tepsi simgesi + panel. Servisin defterini SALT-OKUR açar; izlemenin ön koşulu değildir
+       (izleme servistedir, bu uygulama kapalıyken de sürer). Ek NuGet paketi yok. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyTitle>PrivacyWindows</AssemblyTitle>
+  </PropertyGroup>
+
+  <!-- Bellek: her oturumda arka planda durur, hafif kalmalı. -->
+  <PropertyGroup>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PrivacyWindows.Core\PrivacyWindows.Core.csproj" />
+  </ItemGroup>
+</Project>
