@@ -17,8 +17,8 @@ public static partial class ConsentStoreReader
     /// <summary>Makine geneli kovanın adı.</summary>
     public const string MachineHive = "HKLM";
 
-    /// <summary>İzlenen yetenekler: kamera, mikrofon, konum.</summary>
-    public static readonly string[] Capabilities = ["webcam", "microphone", "location"];
+    /// <summary>İzlenen yetenekler: kamera, mikrofon, konum ve diğer duyarlı yetenekler (<see cref="CapabilityCatalog.Monitored"/>).</summary>
+    public static readonly string[] Capabilities = CapabilityCatalog.Monitored;
 
     [GeneratedRegex(@"^S-1-5-21-[\d-]+$")]
     private static partial Regex UserSidPattern();

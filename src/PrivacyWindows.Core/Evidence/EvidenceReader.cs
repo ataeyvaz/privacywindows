@@ -121,6 +121,42 @@ public sealed class EvidenceReader : IDisposable
         return d;
     }
 
+    /// <summary>
+    /// Tüm "image.signature" kayıtlarını (eskiden yeniye) okur. Bir dosya değişince yeni kayıt yazıldığı için bu geçmiş,
+    /// "güncelleme sonrası imzacı/hash değişti mi" analizinin girdisidir. Kayıt sayısı dosya sayısıyla orantılıdır (binler), olay yığını değil.
+    /// </summary>
+    public List<EvidenceEvent> ReadAllSignatureEvents()
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT id, ts_ticks, kind, source, payload, prev_hash, hash FROM evidence WHERE kind = 'image.signature' ORDER BY id";
+        return ReadEvents(cmd);
+    }
+
+    /// <summary>
+    /// Davranış profili girdisi: bir zaman aralığında her programın "çalışmaya başlama" sayısını UTC saat dilimi
+    /// (0–23) başına toplar. Toplama SQL'de yapılır; ham süreç kayıtları belleğe alınmaz.
+    /// </summary>
+    /// <param name="fromUtc">Aralık başı.</param>
+    /// <param name="toUtc">Aralık sonu.</param>
+    /// <returns>Program yolu → 24 elemanlı UTC saat sayacı.</returns>
+    public Dictionary<string, int[]> ProcessStartHours(DateTime fromUtc, DateTime toUtc)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT source, (ts_ticks / 36000000000) % 24 AS h, COUNT(*) FROM evidence "
+            + "WHERE kind = 'process.start' AND ts_ticks >= $a AND ts_ticks < $b GROUP BY source, h";
+        cmd.Parameters.AddWithValue("$a", fromUtc.ToUniversalTime().Ticks);
+        cmd.Parameters.AddWithValue("$b", toUtc.ToUniversalTime().Ticks);
+        using var r = cmd.ExecuteReader();
+        var d = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+        while (r.Read())
+        {
+            var src = r.GetString(0);
+            if (!d.TryGetValue(src, out var bins)) d[src] = bins = new int[24];
+            bins[(int)r.GetInt64(1)] += (int)r.GetInt64(2);
+        }
+        return d;
+    }
+
     /// <summary>Son kaydın id'si ve zamanı; defter boşsa null.</summary>
     public (long Id, DateTime TimestampUtc)? Last()
     {

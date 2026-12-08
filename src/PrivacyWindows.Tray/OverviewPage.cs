@@ -14,6 +14,7 @@ internal sealed class OverviewPage : UserControl
     private readonly (Panel Card, Label Value, Label Sub) _out = Ui.NewCard("İnternete gönderilen");
     private readonly (Panel Card, Label Value, Label Sub) _in = Ui.NewCard("İnternetten alınan");
     private readonly (Panel Card, Label Value, Label Sub) _cam = Ui.NewCard("Kamera/mik./konum");
+    private readonly (Panel Card, Label Value, Label Sub) _risk = Ui.NewCard("En yüksek risk skoru", 190);
     private readonly (Panel Card, Label Value, Label Sub) _chain = Ui.NewCard("Defter zinciri", 190);
     private readonly ListView _findings = Ui.NewList(("Önem", 70), ("Bulgu", 560), ("Ne zaman", 110));
     private readonly TextBox _findingDetail = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Control };
@@ -35,7 +36,7 @@ internal sealed class OverviewPage : UserControl
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
 
         var cards = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        foreach (var c in new[] { _status, _gap, _out, _in, _cam, _chain }) cards.Controls.Add(c.Card);
+        foreach (var c in new[] { _status, _gap, _out, _in, _cam, _risk, _chain }) cards.Controls.Add(c.Card);
         foreach (Control c in _chain.Card.Controls) c.Click += (_, _) => VerifyRequested?.Invoke();
         _chain.Card.Click += (_, _) => VerifyRequested?.Invoke();
         _chain.Card.Cursor = Cursors.Hand;
@@ -89,6 +90,9 @@ internal sealed class OverviewPage : UserControl
         Set(_out, EventSummary.Bytes(r.TotalOut), Color.Black, "yerel ağ hariç");
         Set(_in, EventSummary.Bytes(r.TotalIn), Color.Black, $"{r.ProcessStarts:N0} program çalıştı");
         Set(_cam, r.Access.Count.ToString(), r.Access.Count > 0 ? Ui.Amber : Ui.Green, r.Access.Count > 0 ? "oturum — aşağıda" : "erişim yok");
+        var top = r.Programs.Values.Where(p => !p.Image.StartsWith("pid:", StringComparison.Ordinal)).OrderByDescending(p => p.Risk.Score).FirstOrDefault();
+        if (top is null || top.Risk.Score == 0) Set(_risk, "0 / 100", Ui.Green, "öne çıkan program yok");
+        else Set(_risk, $"{top.Risk.Score} / 100", top.Risk.Level == RiskLevel.Yuksek ? Ui.Red : top.Risk.Level == RiskLevel.Orta ? Ui.Amber : Ui.Green, top.Name);
         _ = chainAt;
         if (chainOk is null) Set(_chain, "Doğrulanmadı", Ui.Gray, "doğrulamak için tıkla");
         else if (chainOk == true) Set(_chain, "Sağlam ✓", Ui.Green, $"{chainAt?.ToLocalTime():HH:mm} — yeniden için tıkla");

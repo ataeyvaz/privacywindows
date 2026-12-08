@@ -5,7 +5,9 @@ using PrivacyWindows.Service;
 using PrivacyWindows.Service.Alerts;
 using PrivacyWindows.Service.Capability;
 using PrivacyWindows.Service.Etw;
+using PrivacyWindows.Service.Persistence;
 using PrivacyWindows.Service.Retention;
+using PrivacyWindows.Service.Session;
 using PrivacyWindows.Service.Signatures;
 
 // Windows servisi olarak çalışır (LocalSystem, açılışta otomatik başlar).
@@ -39,6 +41,8 @@ builder.Services.AddHostedService<CapabilityMonitor>(); // kamera / mikrofon / k
 builder.Services.AddHostedService<EtwMonitor>();        // süreç / ağ / DNS
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SignatureMonitor>()); // exe imzaları
 builder.Services.AddHostedService<RetentionService>();   // eski kayıtları arşivle + mühürle (silmez)
+builder.Services.AddHostedService<PersistenceMonitor>(); // başlangıç/görev/servis kalıcılığı
+builder.Services.AddHostedService<SessionMonitor>();    // ekran kilidi (session.lock/unlock)
 builder.Services.AddHostedService<AlertMonitor>();      // şüpheli süreç zincirleri (alert.chain)
 
 var host = builder.Build();

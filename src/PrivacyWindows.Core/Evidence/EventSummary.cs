@@ -11,7 +11,7 @@ public static class EventSummary
     /// <summary>Panel filtreleri: görünen ad → tür önekleri.</summary>
     public static readonly IReadOnlyList<(string Name, string[] Prefixes)> Categories =
     [
-        ("Önemli (süreç ve kalp atışı hariç)", ["alert.", "privacy.", "net.", "dns.", "image.", "service.st", "service.un", "archive."]),
+        ("Önemli (süreç ve kalp atışı hariç)", ["alert.", "privacy.", "net.", "dns.", "image.", "service.st", "service.un", "archive.", "session.", "persistence."]),
         ("Tümü (süreçler dahil)", []),
         ("Uyarılar", ["alert."]),
         ("Kamera / mikrofon / konum", ["privacy."]),
@@ -19,6 +19,7 @@ public static class EventSummary
         ("DNS", ["dns."]),
         ("Programlar (süreç)", ["process."]),
         ("İmzalar", ["image."]),
+        ("Kalıcılık (başlangıç/görev/servis)", ["persistence."]),
         ("Servis ve izleyiciler", ["service.", "monitor."]),
     ];
 
@@ -32,6 +33,8 @@ public static class EventSummary
         _ when kind.StartsWith("process.", StringComparison.Ordinal) => "Süreç",
         _ when kind.StartsWith("image.", StringComparison.Ordinal) => "İmza",
         _ when kind.StartsWith("archive.", StringComparison.Ordinal) => "Arşiv",
+        _ when kind.StartsWith("session.", StringComparison.Ordinal) => "Oturum",
+        _ when kind.StartsWith("persistence.", StringComparison.Ordinal) => "Kalıcılık",
         _ when kind.StartsWith("service.", StringComparison.Ordinal) => "Servis",
         _ when kind.StartsWith("monitor.", StringComparison.Ordinal) => "İzleyici",
         _ => "Diğer"
@@ -65,6 +68,12 @@ public static class EventSummary
                 "archive.seal" => $"Geçmiş arşivlendi: {Num(p, "rows"):N0} kayıt → {Str(p, "file")} ({Bytes(Num(p, "archiveBytes"))}); zincir mühürlendi",
                 "archive.skipped" => "Arşiv isteği: arşivlenecek kadar eski kayıt yok",
                 "archive.error" => "ARŞİVLEME BAŞARISIZ: " + (Str(p, "error") ?? "?"),
+                "persistence.added" => $"Kalıcılık EKLENDİ ({Str(p, "type")}): {ShortName(Str(p, "name") ?? "?")} → {Str(p, "target")}",
+                "persistence.changed" => $"Kalıcılık DEĞİŞTİ ({Str(p, "type")}): {ShortName(Str(p, "name") ?? "?")} → {Str(p, "target")}",
+                "persistence.removed" => $"Kalıcılık silindi ({Str(p, "type")}): {ShortName(Str(p, "name") ?? "?")}",
+                "persistence.baseline" => $"Kalıcılık ilk görüntüsü alındı ({Num(p, "count")} girdi)",
+                "session.lock" => "Ekran KİLİTLENDİ",
+                "session.unlock" => "Ekran kilidi açıldı",
                 "service.start" => "İzleme servisi başladı",
                 "service.stop" => "İzleme servisi DURDU",
                 "service.uninstall" => "İzleme servisi KALDIRILIYOR",
@@ -81,7 +90,8 @@ public static class EventSummary
     /// <summary>Kullanıcının dikkatini çekmesi gereken kayıt mı? (tepsi balonu için)</summary>
     public static bool IsAlert(EvidenceEvent e) => e.Kind is
         "privacy.access.start" or "privacy.access.removed" or "privacy.permission.change"
-        or "service.stop" or "service.uninstall" or "alert.chain" or "archive.error";
+        or "service.stop" or "service.uninstall" or "alert.chain" or "archive.error"
+        or "persistence.added" or "persistence.changed";
 
     /// <summary>Exe yolundan dosya adı; ConsentStore'un '#' ayraçlı yollarını da çözer.</summary>
     public static string ShortName(string path)
@@ -109,7 +119,7 @@ public static class EventSummary
         "webcam" => "kamerayı",
         "microphone" => "mikrofonu",
         "location" => "konumu",
-        { } other => other,
+        { } other => PrivacyWindows.Core.Capability.CapabilityCatalog.Name(other) + " iznini",
         null => "?"
     };
 

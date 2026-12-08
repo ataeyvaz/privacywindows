@@ -19,6 +19,8 @@ kullanıcıya raporlar. Felsefe aynı: *Gözetlemeyi engelleyemiyorsan, görün�
 7. **Üçüncü parti telemetri SDK'sı yok.** Yeni NuGet paketi eklemeden önce gerekçeyi söyle.
 8. **Şeffaf kod:** Her public tür/fonksiyon ne yaptığını anlatan Türkçe XML yorum içerir.
 9. Commit yalnızca kullanıcı isterse.
+10. **Yetki sınırı:** Standart kullanıcının tetikleyebileceği yetkili işlem (servis üzerinden) eklenmez; sistem ayarı değiştiren işler UAC'li ayrı komutla yapılır. Arşiv isteği tek istisnadır (yalnızca eski kaydı mühürlü arşive taşır).
+11. **Ayar ≠ kayıt:** Ayarlar yalnızca neyin vurgulanacağını belirler; servis her zaman her şeyi kaydeder.
 
 ## Dosya yapısı
 ```
@@ -40,6 +42,12 @@ src/PrivacyWindows.Tray/            WinForms tepsi simgesi + panel; defteri yaln
   Core/Evidence/EvidenceReader.cs   Salt-okur okuyucu; EventSummary.cs = Türkçe özet
   Core/Analysis/                    ActivityAnalyzer, TrackerList, ChainDetector, EventExplainer, ReportBuilder (saf mantık, testli)
   Service/Alerts/AlertMonitor.cs    Şüpheli süreç zinciri → alert.chain kaydı
+  Service/Session/SessionMonitor.cs Ekran kilidi → session.lock/unlock (WTSINFOEX; bayrak ofseti 16!)
+  Service/Persistence/              Kalıcılık: Run/Başlangıç/görev/servis farkı → persistence.* kayıtları
+  Core/Settings/UserSettings.cs     Arayüz ayarları (kullanıcı başına JSON; servisi etkilemez)
+  Core/Inventory, Core/Capability/CapabilityCatalog.cs   İzin/yazılım envanteri, yetenek adları, "duyarlı" küme
+  Core/Network/GeoIpDatabase.cs     Yalnızca kullanıcının koyduğu yerel CSV; internetten indirilmez
+  Tray/FirewallBlocker.cs           "İnternetten kes": UAC'li güvenlik duvarı kuralı (servise yetkili kanal yok)
 
 ## Teknoloji ve kısıtlar
 - .NET 10 (LTS), C#. Paketler **10.0.x** hattında tutulur (11.x ile Hosting sürüm çakışması çıkıyor).

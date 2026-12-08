@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using PrivacyWindows.Core.Persistence;
 using PrivacyWindows.Core.Evidence;
 using PrivacyWindows.Core.Signatures;
 
@@ -33,9 +34,14 @@ public static class ActivityAnalyzer
     /// <param name="fromUtc">Dönem başı.</param>
     /// <param name="toUtc">Dönem sonu (genelde şimdi).</param>
     public static ActivityReport Analyze(IEnumerable<EvidenceEvent> events,
-        IReadOnlyDictionary<string, ImageSignature> signatures, DateTime fromUtc, DateTime toUtc)
+        IReadOnlyDictionary<string, ImageSignature> signatures, DateTime fromUtc, DateTime toUtc,
+        AnalysisOptions? options = null, IEnumerable<EvidenceEvent>? signatureHistory = null, IReadOnlyDictionary<string, int[]>? baselineHours = null)
     {
+        var opts = options ?? new AnalysisOptions();
         var report = new ActivityReport { FromUtc = fromUtc, ToUtc = toUtc };
+        var lockedFrom = new List<(DateTime From, DateTime To)>();
+        DateTime? lockStart = null;
+        var screenLocked = false;
         var ordered = events.OrderBy(e => e.Id).ToList();
         report.Records = ordered.Count;
 
@@ -49,6 +55,7 @@ public static class ActivityAnalyzer
         var open = new Dictionary<string, AccessSession>();
         var serviceTimes = new List<DateTime>();
         var chainAlerts = new List<EvidenceEvent>();
+        var persistence = new List<EvidenceEvent>();
 
         foreach (var e in ordered)
         {
@@ -69,12 +76,18 @@ public static class ActivityAnalyzer
                     if (IsLocalAddress(remote)) { prog.LocalBytes += bout + bin; break; }
                     prog.BytesOut += bout;
                     prog.BytesIn += bin;
+                    if (screenLocked) prog.LockedBytesOut += bout;
                     var domain = Str(p, "domain");
                     var name = domain ?? remote;
                     if (!prog.Domains.TryGetValue(name, out var use))
                         prog.Domains[name] = use = new DomainUse { Name = name, IsDomain = domain is not null, Tracker = TrackerList.Classify(domain) };
                     use.BytesOut += bout;
                     use.BytesIn += bin;
+                    if (use.Remote is null)
+                    {
+                        use.Remote = remote;
+                        use.Country = opts.Geo?.Lookup(remote);
+                    }
                     break;
                 }
                 case "net.url":
@@ -132,6 +145,19 @@ public static class ActivityAnalyzer
                 case "alert.chain":
                     chainAlerts.Add(e);
                     break;
+                case "persistence.added":
+                case "persistence.changed":
+                case "persistence.removed":
+                    persistence.Add(e);
+                    break;
+                case "session.lock":
+                    lockStart ??= when;
+                    screenLocked = true;
+                    break;
+                case "session.unlock":
+                    screenLocked = false;
+                    if (lockStart is { } ls) { lockedFrom.Add((ls, when)); lockStart = null; }
+                    break;
                 case "service.heartbeat":
                     report.Health.Heartbeats++;
                     report.Health.LastHeartbeatUtc = when;
@@ -150,6 +176,8 @@ public static class ActivityAnalyzer
             }
         }
 
+        if (lockStart is { } openLock) lockedFrom.Add((openLock, DateTime.MaxValue)); // hâlâ kilitli
+        report.LockedIntervals.AddRange(lockedFrom);
         report.Access.AddRange(open.Values); // henüz kapanmamış (sürüyor)
         report.Access.Sort((a, b) => b.StartUtc.CompareTo(a.StartUtc));
         foreach (var s in report.Access) Prog(s.App).Access.Add(s);
@@ -158,7 +186,10 @@ public static class ActivityAnalyzer
             if (signatures.TryGetValue(path, out var sig)) prog.Signature = sig;
 
         ComputeHealth(report, serviceTimes);
-        BuildFindings(report, chainAlerts);
+        if (signatureHistory is not null) report.Findings.AddRange(SignatureChanges(signatureHistory, fromUtc, toUtc));
+        if (baselineHours is not null) AddBehaviorFindings(report, baselineHours);
+        AddPersistenceFindings(report, persistence);
+        BuildFindings(report, chainAlerts, opts, lockedFrom);
         return report;
     }
 
@@ -179,7 +210,51 @@ public static class ActivityAnalyzer
         }
     }
 
-    private static void BuildFindings(ActivityReport report, List<EvidenceEvent> chainAlerts)
+    /// <summary>
+    /// Aynı exe yolunun art arda iki imza kaydını karşılaştırır; dönem içinde olan değişimleri bulgu yapar:
+    /// imza sahibi değişti (uyarı), geçerli imza kayboldu/bozuldu (uyarı), imzasız dosya değişti (dikkat),
+    /// aynı imzacıyla güncellendi (bilgi, puan getirmez).
+    /// </summary>
+    public static List<Finding> SignatureChanges(IEnumerable<EvidenceEvent> history, DateTime fromUtc, DateTime toUtc)
+    {
+        var result = new List<Finding>();
+        foreach (var g in history.GroupBy(e => e.Source, StringComparer.OrdinalIgnoreCase))
+        {
+            ImageSignature? prev = null;
+            foreach (var e in g.OrderBy(e => e.Id))
+            {
+                var cur = ImageSignature.FromPayload(e.Payload);
+                if (cur is null || cur.Status == SignatureStatus.Missing) continue;
+                var when = new DateTime(e.TimestampUtcTicks, DateTimeKind.Utc);
+                if (prev is not null && when >= fromUtc && when <= toUtc && prev.Sha256 is not null && cur.Sha256 is not null && prev.Sha256 != cur.Sha256)
+                {
+                    var name = EventSummary.ShortName(g.Key);
+                    if (OwnExecutables.Contains(name))
+                        result.Add(new Finding(Severity.Bilgi, $"{name} güncellendi (PrivacyWindows'un kendi dosyası)",
+                            "PrivacyWindows kendi sürüm güncellemesinde bu dosyayı değiştirir; beklenen bir durumdur.", g.Key, when));
+                    else if (prev.Signer is { } ps && cur.Signer is { } cs && !string.Equals(ps, cs, StringComparison.OrdinalIgnoreCase))
+                        result.Add(new Finding(Severity.Uyari, $"{name}: imza sahibi DEĞİŞTİ",
+                            $"Dosya güncellendi ve imzalayan {ps} iken {cs} oldu. Meşru devir/yeniden markalama olabilir ama ele geçirilmiş bir güncelleme ya da sahte kopya da olabilir; yayımcıyı doğrulayın.",
+                            g.Key, when));
+                    else if (prev.Status == SignatureStatus.Valid && cur.Status != SignatureStatus.Valid)
+                        result.Add(new Finding(Severity.Uyari, $"{name}: güncellemeden sonra imzası GEÇERSİZ",
+                            $"Önceki sürüm geçerli imzalıydı ({prev.Signer}); yeni sürümün imza durumu: {SigText(cur)}. Güncelleme sürecinde bozulma ya da kurcalama belirtisi olabilir.",
+                            g.Key, when));
+                    else if (prev.Status != SignatureStatus.Valid && cur.Status != SignatureStatus.Valid && !IsPackagedAppPath(g.Key))
+                        result.Add(new Finding(Severity.Dikkat, $"{name}: imzasız dosya değişti",
+                            "İmzasız bir programın dosyası değişti. Yayımcı doğrulanamadığı için değişikliğin güvenilir bir güncelleme olduğu söylenemez.",
+                            g.Key, when));
+                    else
+                        result.Add(new Finding(Severity.Bilgi, $"{name} güncellendi (aynı imzacı)",
+                            $"Dosya değişti; imzalayan aynı: {cur.Signer ?? "?"}. Normal bir güncelleme olması en olası durumdur.", g.Key, when));
+                }
+                prev = cur;
+            }
+        }
+        return result;
+    }
+
+    private static void BuildFindings(ActivityReport report, List<EvidenceEvent> chainAlerts, AnalysisOptions opts, List<(DateTime From, DateTime To)> lockedFrom)
     {
         var f = report.Findings;
         var now = report.ToUtc;
@@ -225,7 +300,7 @@ public static class ActivityAnalyzer
             {
                 var total = TimeSpan.FromSeconds(g.Sum(a => a.Duration(now).TotalSeconds));
                 var cap = g.First().CapabilityName;
-                var sev = badSig ? Severity.Uyari : Severity.Bilgi;
+                var sev = badSig ? (PrivacyWindows.Core.Capability.CapabilityCatalog.IsSensitive(g.Key) ? Severity.Uyari : Severity.Dikkat) : Severity.Bilgi;
                 f.Add(new Finding(sev,
                     $"{prog.Name} {Acc(cap)} kullandı ({g.Count()} kez, toplam {Dur(total)})",
                     badSig
@@ -233,6 +308,28 @@ public static class ActivityAnalyzer
                         : $"Son kullanım: {g.Max(a => a.StartUtc).ToLocalTime():dd.MM HH:mm}. Bu programı bilerek kullanıyorsanız sorun yok.",
                     prog.Image, g.Max(a => a.StartUtc)));
             }
+
+            // Gece kuralı: kamera/mikrofon/konum gece saatlerinde kullanıldı.
+            foreach (var g in prog.Access.Where(a => PrivacyWindows.Core.Capability.CapabilityCatalog.IsSensitive(a.Capability) && opts.IsNight(a.StartUtc)).GroupBy(a => a.Capability))
+            {
+                var cap = g.First().CapabilityName;
+                var times = string.Join(", ", g.OrderBy(a => a.StartUtc).Take(4).Select(a => TimeZoneInfo.ConvertTimeFromUtc(a.StartUtc, opts.Zone).ToString("dd.MM HH:mm")));
+                f.Add(new Finding(badSig ? Severity.Uyari : Severity.Dikkat,
+                    $"{prog.Name} gece saatlerinde ({opts.NightStartHour:00}:00–{opts.NightEndHour:00}:00) {Acc(cap)} kullandı ({g.Count()} kez)",
+                    $"Zamanlar: {times}{(g.Count() > 4 ? ", …" : "")}. Gece uyurken ya da bilgisayar başında değilken kamera/mikrofon/konum kullanımı beklenmez; kendiniz yaptıysanız sorun yok.",
+                    prog.Image, g.Max(a => a.StartUtc)));
+            }
+
+            // Kilitli oturum kuralı: ekran kilitliyken (kullanıcı başında değilken) erişim başladı.
+            if (opts.LockedRuleEnabled)
+                foreach (var g in prog.Access.Where(a => PrivacyWindows.Core.Capability.CapabilityCatalog.IsSensitive(a.Capability) && lockedFrom.Any(l => a.StartUtc >= l.From && a.StartUtc <= l.To)).GroupBy(a => a.Capability))
+                {
+                    var cap = g.First().CapabilityName;
+                    f.Add(new Finding(Severity.Uyari,
+                        $"{prog.Name} ekran KİLİTLİYKEN {Acc(cap)} kullandı ({g.Count()} kez)",
+                        $"Son: {TimeZoneInfo.ConvertTimeFromUtc(g.Max(a => a.StartUtc), opts.Zone):dd.MM HH:mm}. Oturum kilitliyken siz bilgisayar başında değilsiniz; toplantı/kayıt gibi bilerek başlattığınız bir iş değilse bu ciddi bir belirtidir.",
+                        prog.Image, g.Max(a => a.StartUtc)));
+                }
 
             if (ran && sigStatus == SignatureStatus.Tampered && !own)
                 f.Add(new Finding(Severity.Uyari, $"{prog.Name}: imzadan sonra DEĞİŞTİRİLMİŞ",
@@ -253,6 +350,18 @@ public static class ActivityAnalyzer
 
             AddUrlFindings(f, prog);
 
+            // Ülke kuralı: izlenen ülkelerdeki sunuculara bağlantı.
+            if (opts.WatchCountries.Count > 0)
+            {
+                var watched = prog.Domains.Values.Where(d => d.Country is { } c && opts.WatchCountries.Contains(c)).ToList();
+                if (watched.Count > 0)
+                    f.Add(new Finding(Severity.Dikkat,
+                        $"{prog.Name} izlediğiniz ülkelerdeki sunuculara bağlandı: {string.Join(", ", watched.Select(d => d.Country!).Distinct().Select(Network.GeoIpDatabase.CountryName))}",
+                        string.Join("; ", watched.OrderByDescending(d => d.BytesOut).Take(4).Select(d => $"{d.Name} ({Network.GeoIpDatabase.CountryName(d.Country!)}, ↑{ExtraBytes(d.BytesOut)} ↓{ExtraBytes(d.BytesIn)})"))
+                        + ". Sunucunun ülkesi IP adresinden tahmin edilir; CDN/VPN kullanan hizmetlerde yanıltıcı olabilir.",
+                        prog.Image, null));
+            }
+
             var trackers = prog.TrackerDomains.ToList();
             var dnsOnly = prog.TrackerDnsOnly.ToList();
             if (trackers.Count + dnsOnly.Count > 0)
@@ -270,11 +379,187 @@ public static class ActivityAnalyzer
             }
         }
 
+        AddCrossProgramFindings(report);
+        AddLockedTrafficFindings(report);
+
+        ApplyTrust(report, opts);
+
+        foreach (var prog in report.Programs.Values)
+        {
+            var sig = prog.Signature?.Status;
+            var issue = !OwnExecutables.Contains(prog.Name) && !(IsPackagedAppPath(prog.Image) && sig is SignatureStatus.Unsigned)
+                && sig is SignatureStatus.Unsigned or SignatureStatus.Tampered or SignatureStatus.Untrusted;
+            prog.Risk = RiskScorer.Score(prog, f.Where(x => string.Equals(x.Program, prog.Image, StringComparison.OrdinalIgnoreCase)), issue);
+        }
+
         f.Sort((a, b) =>
         {
             var c = b.Severity.CompareTo(a.Severity);
             return c != 0 ? c : Nullable.Compare(b.TimeUtc, a.TimeUtc);
         });
+    }
+
+    /// <summary>
+    /// Kalıcılık bulguları: yeni/değişen başlangıç girdisi, zamanlanmış görev ya da otomatik servis. Hedef kullanıcının yazabildiği
+    /// bir konumdaysa ya da komut yorumlayıcıysa Uyarı (zararlıların tipik tutunma yolu); aksi halde Dikkat (yeni program kurduysanız normal);
+    /// Windows'un kendi görevleri (System32 hedefli) ve silinen girdiler Bilgi'dir.
+    /// </summary>
+    private static void AddPersistenceFindings(ActivityReport report, List<EvidenceEvent> events)
+    {
+        foreach (var e in events)
+        {
+            try
+            {
+                var p = JsonDocument.Parse(e.Payload).RootElement;
+                var type = Str(p, "type") ?? "?";
+                var name = Str(p, "name") ?? e.Source;
+                var target = Str(p, "target") ?? "";
+                var when = new DateTime(e.TimestampUtcTicks, DateTimeKind.Utc);
+                var typeText = type switch { "run" => "başlangıç girdisi (Run)", "startup" => "Başlangıç klasörü öğesi", "task" => "zamanlanmış görev", "service" => "otomatik başlayan servis/sürücü", _ => type };
+                var exe = ExtractExe(target);
+                if (e.Kind == "persistence.removed")
+                {
+                    report.Findings.Add(new Finding(Severity.Bilgi, $"Silindi: {typeText} — {ShortKey(name)}", $"Hedef: {target}", exe, when));
+                    continue;
+                }
+                var verb = e.Kind == "persistence.changed" ? "DEĞİŞTİ" : "eklendi";
+                var risky = PersistenceDiff.IsUserWritableLocation(target) || PersistenceDiff.IsScriptHost(target);
+                var windowsOwn = type is "task" or "service" && target.Contains(@"\System32", StringComparison.OrdinalIgnoreCase) && !risky
+                    || type == "task" && name.StartsWith(@"Microsoft\Windows\", StringComparison.OrdinalIgnoreCase) && !risky;
+                var sev = risky ? Severity.Uyari : windowsOwn ? Severity.Bilgi : Severity.Dikkat;
+                var detail = $"Hedef: {target}." + (Str(p, "previousTarget") is { } prev ? $" Önceki hedef: {prev}." : "")
+                    + (risky ? " Hedef geçici/kullanıcı klasöründe ya da bir komut yorumlayıcı — zararlılar bilgisayar açıldığında kendiliğinden çalışmak için bu yolu kullanır; kendiniz kurmadıysanız araştırın."
+                        : windowsOwn ? " Windows'un kendi bileşenlerinden biri olması olasıdır (güncelleme sonrası görülebilir)."
+                        : " Yeni bir program kurduysanız normaldir; kurmadıysanız hangi programın eklediğini araştırın.");
+                report.Findings.Add(new Finding(sev, $"Kalıcılık: {typeText} {verb} — {ShortKey(name)}", detail, exe, when));
+            }
+            catch (JsonException) { }
+        }
+    }
+
+    private static string ShortKey(string name) => name.Length > 70 ? "…" + name[^69..] : name;
+
+    /// <summary>Komut satırından çalıştırılan exe yolunu çıkarmaya çalışır (tırnaklı ya da .exe'ye kadar); bulunamazsa null.</summary>
+    public static string? ExtractExe(string command)
+    {
+        var c = command.Trim();
+        if (c.StartsWith('"')) { var end = c.IndexOf('"', 1); return end > 1 ? Environment.ExpandEnvironmentVariables(c[1..end]) : null; }
+        var i = c.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return i > 0 ? Environment.ExpandEnvironmentVariables(c[..(i + 4)]) : null;
+    }
+
+    /// <summary>
+    /// "Güvenilir" programlar: bulguları Bilgi'ye indirir ("(güvenilir)" ön ekiyle) ki sürekli uyarı çıkmasın; arka plan etkinliği
+    /// yine ham olarak deftere kaydedilir ve program kartında görünür. İstisna: imza sahibi değişimi, imzanın bozulması ve imzadan sonra
+    /// değiştirilmiş dosya — güven verilen programın ele geçirilmesi tam da bunlarla anlaşılır, bu yüzden uyarı olarak kalır.
+    /// </summary>
+    private static void ApplyTrust(ActivityReport report, AnalysisOptions opts)
+    {
+        if (opts.TrustedPrograms.Count == 0) return;
+        foreach (var p in report.Programs.Values) p.Trusted = opts.TrustedPrograms.Contains(p.Image);
+        var f = report.Findings;
+        for (var i = 0; i < f.Count; i++)
+        {
+            var x = f[i];
+            if (x.Program is null || x.Severity == Severity.Bilgi || !opts.TrustedPrograms.Contains(x.Program)) continue;
+            if (x.Title.Contains("DEĞİŞTİ", StringComparison.Ordinal) || x.Title.Contains("GEÇERSİZ", StringComparison.Ordinal)) continue;
+            f[i] = x with { Severity = Severity.Bilgi, Title = "(güvenilir) " + x.Title };
+        }
+    }
+
+    /// <summary>Davranış profili için programın geçmişte en az bu kadar başlatması olmalı (az veriyle yargı verilmez).</summary>
+    public const int BaselineMinStarts = 20;
+    /// <summary>Erişim saati ve komşu iki saatin geçmiş payı bu orandan azsa "olağandışı saat" sayılır.</summary>
+    public const double UnusualHourShare = 0.03;
+
+    /// <summary>
+    /// Davranış profili: bir programın geçmişte hangi saatlerde çalıştığı (UTC saat sayaçları) ile bu dönemdeki
+    /// kamera/mikrofon/konum erişim saati karşılaştırılır. Program normalde o saatlerde (±1 saat) hiç çalışmıyorsa Dikkat.
+    /// Yeterli geçmiş (<see cref="BaselineMinStarts"/> başlatma) yoksa yargı verilmez.
+    /// </summary>
+    private static void AddBehaviorFindings(ActivityReport report, IReadOnlyDictionary<string, int[]> baseline)
+    {
+        foreach (var prog in report.Programs.Values)
+        {
+            if (!baseline.TryGetValue(prog.Image, out var bins)) continue;
+            var total = bins.Sum();
+            if (total < BaselineMinStarts) continue;
+            foreach (var g in prog.Access.Where(a => PrivacyWindows.Core.Capability.CapabilityCatalog.IsSensitive(a.Capability)).GroupBy(a => a.Capability))
+            {
+                var odd = g.Where(a =>
+                {
+                    var h = a.StartUtc.Hour;
+                    var near = bins[(h + 23) % 24] + bins[h] + bins[(h + 1) % 24];
+                    return near < total * UnusualHourShare;
+                }).ToList();
+                if (odd.Count == 0) continue;
+                var cap = g.First().CapabilityName;
+                report.Findings.Add(new Finding(Severity.Dikkat,
+                    $"{prog.Name} normalde çalışmadığı saatte {Acc(cap)} kullandı ({odd.Count} kez)",
+                    $"Bu programın son haftalardaki {total} çalıştırmasının neredeyse hiçbiri bu saatte olmamış; en son: {odd.Max(a => a.StartUtc).ToLocalTime():dd.MM HH:mm}. "
+                    + "Alışılmış kullanım düzeninizin dışında kalan erişimler, programın siz farkında değilken çalıştığının işareti olabilir.",
+                    prog.Image, odd.Max(a => a.StartUtc)));
+            }
+        }
+    }
+
+    /// <summary>Ekran kilitliyken gönderilen bu kadar bayttan fazlası "dikkat" sayılır.</summary>
+    public const long LockedUploadAttention = 20L * 1024 * 1024;
+    /// <summary>Ekran kilitliyken gönderilen bu kadar bayttan fazlası bilgi bulgusuna girer.</summary>
+    public const long LockedUploadInfo = 512L * 1024;
+
+    /// <summary>
+    /// Faraday görünümü: kullanıcı başında değilken (ekran kilitli) hangi programlar internete veri gönderdi.
+    /// Güncelleme/yedekleme/eşitleme gibi meşru işler de bunu yapar; bu yüzden tek tek program başına 20 MB üstü Dikkat,
+    /// genel döküm Bilgi'dir. Kilit kaydı yoksa (servis eski sürümse) bulgu üretilmez.
+    /// </summary>
+    private static void AddLockedTrafficFindings(ActivityReport report)
+    {
+        var heavy = report.Programs.Values.Where(p => p.LockedBytesOut >= LockedUploadInfo).OrderByDescending(p => p.LockedBytesOut).ToList();
+        if (heavy.Count == 0) return;
+        foreach (var p in heavy.Where(p => p.LockedBytesOut >= LockedUploadAttention))
+        {
+            var top = string.Join(", ", p.Domains.Values.OrderByDescending(d => d.BytesOut).Take(3).Select(d => d.Name));
+            report.Findings.Add(new Finding(Severity.Dikkat,
+                $"{p.Name} ekran kilitliyken {ExtraBytes(p.LockedBytesOut)} veri gönderdi",
+                $"Siz bilgisayar başında değilken gönderilen veri. En çok gittiği yerler: {top}. Yedekleme/eşitleme/güncelleme gibi bilinen bir işse normaldir; değilse inceleyin.",
+                p.Image, null));
+        }
+        var total = heavy.Sum(p => p.LockedBytesOut);
+        report.Findings.Add(new Finding(Severity.Bilgi,
+            $"Ekran kilitliyken toplam {ExtraBytes(total)} veri gönderildi",
+            "Kullanıcı başında değilken en çok gönderenler: " + string.Join(", ", heavy.Take(5).Select(p => $"{p.Name} ({ExtraBytes(p.LockedBytesOut)})")) + ".",
+            null, null));
+    }
+
+    /// <summary>En az bu kadar farklı program aynı izleme sahibine konuşursa çapraz bulgu üretilir.</summary>
+    public const int CrossProgramMin = 3;
+
+    /// <summary>
+    /// Çapraz uygulama analizi: birbirinden bağımsız programlar aynı şirkete ait izleme/reklam/analitik alan adlarıyla
+    /// konuşuyorsa, o şirket sizin hakkınızda birçok kaynaktan veri toplayabilir; bunu tek bulguda gösterir.
+    /// 5+ program ve reklam/analitik/sosyal izleme türünde alan adı = Dikkat; yalnızca telemetri ya da 3–4 program = Bilgi. Tek bir programa bağlı değildir (risk skoruna eklenmez).
+    /// </summary>
+    private static void AddCrossProgramFindings(ActivityReport report)
+    {
+        var groups = report.Programs.Values
+            .Where(p => !p.Image.StartsWith("pid:", StringComparison.Ordinal))
+            .SelectMany(p => p.TrackerDomains.Select(d => (Prog: p, Owner: d.Tracker!.Owner, Domain: d.Name))
+                .Concat(p.TrackerDnsOnly.Select(n => (Prog: p, Owner: TrackerList.Classify(n)!.Owner, Domain: n))))
+            .GroupBy(x => x.Owner, StringComparer.OrdinalIgnoreCase);
+        foreach (var g in groups)
+        {
+            var progs = g.Select(x => x.Prog.Name).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            if (progs.Count < CrossProgramMin) continue;
+            var domains = g.Select(x => x.Domain).Distinct(StringComparer.OrdinalIgnoreCase).Take(4);
+            var tracking = g.Any(x => TrackerList.Classify(x.Domain)?.Category is TrackerCategory.Reklam or TrackerCategory.Analitik or TrackerCategory.SosyalIzleme);
+            report.Findings.Add(new Finding(progs.Count >= 5 && tracking ? Severity.Dikkat : Severity.Bilgi,
+                $"{progs.Count} farklı program aynı şirketin izleme servislerine konuştu: {g.Key}",
+                $"Programlar: {string.Join(", ", progs.Take(8))}{(progs.Count > 8 ? $", … (+{progs.Count - 8})" : "")}. "
+                + $"Örnek alan adları: {string.Join(", ", domains)}. Aynı şirket birden çok programdan gelen kullanım bilgisini birleştirebilir; "
+                + "bu programların hepsinin sizin için gerekli olup olmadığını gözden geçirin.",
+                null, null));
+        }
     }
 
     private static readonly HashSet<string> ScriptHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -347,7 +632,7 @@ public static class ActivityAnalyzer
 
     private static string ExtraBytes(long b) => EventSummary.Bytes(b);
 
-    private static string Acc(string cap) => cap switch { "kamera" => "kamerayı", "mikrofon" => "mikrofonu", "konum" => "konumu", _ => cap };
+    private static string Acc(string cap) => cap switch { "kamera" => "kamerayı", "mikrofon" => "mikrofonu", "konum" => "konumu", _ => cap + " iznini" };
 
     /// <summary>Exe, Windows Mağaza (MSIX) paketinden mi? Bu paketlerin imzası exe'de değil pakettedir.</summary>
     public static bool IsPackagedAppPath(string path) =>

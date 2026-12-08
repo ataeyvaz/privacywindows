@@ -1,3 +1,4 @@
+using PrivacyWindows.Core.Analysis;
 using PrivacyWindows.Core.Evidence;
 
 namespace PrivacyWindows.Tray;
@@ -28,6 +29,10 @@ internal sealed class TrayApp : ApplicationContext
     private long _lastSeenId = -1;
     private bool _healthy = true;
     private DateTime _lastBalloonUtc = DateTime.MinValue;
+    private bool _screenLocked;
+    /// <summary>Son gösterilen erişim balonu (tıklanırsa karar penceresi açılır); başka balon gelince null.</summary>
+    private (string App, string Capability, bool Packaged, DateTime WhenUtc)? _lastAccessBalloon;
+    private bool _summaryRunning;
 
     /// <summary>Tepsi uygulamasını başlatır.</summary>
     /// <param name="dbPath">Servisin kanıt defteri yolu.</param>
@@ -40,13 +45,18 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Paneli aç", null, (_, _) => ShowPanel());
+        menu.Items.Add("Ayarlar…", null, (_, _) => ShowSettings());
         menu.Items.Add("Defteri doğrula", null, (_, _) => { ShowPanel(); _form?.RunVerify(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Tepsiden çık (izleme sürer)", null, (_, _) => ExitThread());
 
         _icon = new NotifyIcon { Icon = _ok, Text = "PrivacyWindows", ContextMenuStrip = menu, Visible = true };
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
-        _icon.BalloonTipClicked += (_, _) => ShowPanel();
+        _icon.BalloonTipClicked += (_, _) =>
+        {
+            if (_lastAccessBalloon is { } a) ShowAccessDialog(a);
+            else ShowPanel();
+        };
 
         _ = _marshal.Handle; // tutamacı şimdi, arayüz iş parçacığında oluştur
         _showWait = ThreadPool.RegisterWaitForSingleObject(showEvent,
@@ -58,6 +68,22 @@ internal sealed class TrayApp : ApplicationContext
         _timer.Start();
         Poll();
         if (showPanelAtStart) ShowPanel();
+    }
+
+    private void ShowAccessDialog((string App, string Capability, bool Packaged, DateTime WhenUtc) a)
+    {
+        _lastAccessBalloon = null;
+        var d = new AccessDialog(a.App, a.Capability, a.Packaged, a.WhenUtc);
+        d.OpenInPanel += app => { ShowPanel(); _form?.ShowProgram(app); };
+        d.FormClosed += (_, _) => d.Dispose();
+        d.Show();
+        d.Activate();
+    }
+
+    private void ShowSettings()
+    {
+        using var d = new SettingsDialog(Program.Settings);
+        d.ShowDialog();
     }
 
     private void ShowPanel()
@@ -96,12 +122,24 @@ internal sealed class TrayApp : ApplicationContext
                 if (_lastSeenId < 0) _lastSeenId = l.Id; // açılışta eskileri bildirme
                 else if (l.Id > _lastSeenId)
                 {
-                    foreach (var e in _reader.ReadAfter(_lastSeenId, 200).Where(e => EventSummary.IsAlert(e) || e.Kind.StartsWith("archive.", StringComparison.Ordinal)))
-                        Notify(e);
+                    var opts = Program.Settings.ToAnalysisOptions();
+                    foreach (var e in _reader.ReadAfter(_lastSeenId, 200))
+                    {
+                        if (e.Kind == "session.lock") _screenLocked = true;
+                        else if (e.Kind == "session.unlock") _screenLocked = false;
+                        if (!(EventSummary.IsAlert(e) || e.Kind.StartsWith("archive.", StringComparison.Ordinal))) continue;
+                        if (e.Kind.StartsWith("privacy.", StringComparison.Ordinal) && !IsSensitiveCapability(e)) continue; // dosya/kişi gibi sık yetenekler balon üretmez
+                        var suspicious = e.Kind == "privacy.access.start"
+                            && (_screenLocked || opts.IsNight(new DateTime(e.TimestampUtcTicks, DateTimeKind.Utc)));
+                        var info = AccessInfo(e);
+                        if (info is { } ai && Program.Settings.IsTrusted(ai.App)) continue; // güvenilir program: balon yok (kayıt yine tam)
+                        if (Program.Settings.ShouldNotify(e.Kind, suspicious)) Notify(e, suspicious, info);
+                    }
                     _lastSeenId = l.Id;
                 }
             }
 
+            MaybeDailySummary();
             SetHealth(alive,
                 alive ? $"Çalışıyor — son kalp atışı {Ago(heartbeat!.Value)}"
                 : stoppedCleanly ? "İzleme servisi DURDURULMUŞ"
@@ -127,10 +165,75 @@ internal sealed class TrayApp : ApplicationContext
         else Balloon("İzleme yeniden aktif", text, ToolTipIcon.Info);
     }
 
-    private void Notify(EvidenceEvent e)
+    /// <summary>privacy.access.start kaydından (program, yetenek, paketli mi, zaman) bilgisini çıkarır; başka tür/bozuksa null.</summary>
+    private static (string App, string Capability, bool Packaged, DateTime WhenUtc)? AccessInfo(EvidenceEvent e)
     {
-        var icon = e.Kind is "service.stop" or "service.uninstall" or "archive.error" ? ToolTipIcon.Warning : ToolTipIcon.Info;
-        Balloon(EventSummary.CategoryOf(e.Kind), EventSummary.Describe(e), icon);
+        if (e.Kind != "privacy.access.start") return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(e.Payload);
+            var r = doc.RootElement;
+            var app = r.TryGetProperty("app", out var a) ? a.GetString() : null;
+            var cap = r.TryGetProperty("capability", out var c) ? c.GetString() : null;
+            if (app is null || cap is null) return null;
+            var pk = r.TryGetProperty("packaged", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.True;
+            return (pk ? app : app.Replace('#', '\\'), cap, pk, new DateTime(e.TimestampUtcTicks, DateTimeKind.Utc));
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    private static bool IsSensitiveCapability(EvidenceEvent e)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(e.Payload);
+            return doc.RootElement.TryGetProperty("capability", out var c) && c.GetString() is { } s
+                && PrivacyWindows.Core.Capability.CapabilityCatalog.IsSensitive(s);
+        }
+        catch (System.Text.Json.JsonException) { return true; }
+    }
+
+    private void Notify(EvidenceEvent e, bool suspicious = false, (string App, string Capability, bool Packaged, DateTime WhenUtc)? access = null)
+    {
+        _lastAccessBalloon = access;
+        var icon = suspicious || e.Kind is "service.stop" or "service.uninstall" or "archive.error" ? ToolTipIcon.Warning : ToolTipIcon.Info;
+        var text = EventSummary.Describe(e) + (suspicious ? (_screenLocked ? "  — ekran KİLİTLİYKEN!" : "  — gece saatlerinde") : "");
+        Balloon(EventSummary.CategoryOf(e.Kind), text + (access is null ? "" : "  — karar için tıklayın"), icon);
+    }
+
+    /// <summary>
+    /// Günlük özet: ayarlanan saatten sonra, günde bir kez, son 24 saatin kısa özetini balonla gösterir.
+    /// Analiz arka plan iş parçacığında yapılır (arayüzü dondurmaz).
+    /// </summary>
+    private void MaybeDailySummary()
+    {
+        var s = Program.Settings;
+        var now = DateTime.Now;
+        if (!s.DailySummaryEnabled || _summaryRunning || now.Hour < s.DailySummaryHour) return;
+        var today = now.ToString("yyyy-MM-dd");
+        if (s.LastSummaryDate == today) return;
+        _summaryRunning = true;
+        var path = _dbPath;
+        var opts = s.ToAnalysisOptions();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var to = DateTime.UtcNow;
+                var from = to.AddHours(-24);
+                using var r = new EvidenceReader(path);
+                var report = ActivityAnalyzer.Analyze(r.ReadSince(from, ["net.flow", "net.url", "dns.query", "process.start", "privacy.access.start", "privacy.access.stop", "alert.*", "service.*", "session.*", "persistence.*"]), r.LatestSignatures(), from, to, opts, r.ReadAllSignatureEvents(), r.ProcessStartHours(from.AddDays(-14), from));
+                var (title, text) = DailySummary.Build(report);
+                _marshal.BeginInvoke(() =>
+                {
+                    s.LastSummaryDate = today;
+                    s.Save();
+                    Balloon(title, text, report.Findings.Any(f => f.Severity == Severity.Uyari) ? ToolTipIcon.Warning : ToolTipIcon.Info);
+                });
+            }
+            catch (Exception ex) { Program.LogError("Günlük özet", ex); }
+            finally { _summaryRunning = false; }
+        });
     }
 
     /// <summary>Balon bildirimi; seli önlemek için en fazla 2 sn'de bir.</summary>

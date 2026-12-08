@@ -15,6 +15,10 @@ public sealed class DomainUse
     public long BytesOut { get; set; }
     /// <summary>Alınan bayt.</summary>
     public long BytesIn { get; set; }
+    /// <summary>Görülen ilk uzak IP (ülke bakımı için).</summary>
+    public string? Remote { get; set; }
+    /// <summary>Sunucunun ülke kodu (GeoIP veritabanı varsa), yoksa null.</summary>
+    public string? Country { get; set; }
 }
 
 /// <summary>Bir programın kamera/mikrofon/konum kullanım oturumu.</summary>
@@ -28,10 +32,7 @@ public sealed record AccessSession(string App, string Capability, DateTime Start
     public TimeSpan Duration(DateTime nowUtc) => (EndUtc ?? nowUtc) - StartUtc;
 
     /// <summary>Yeteneğin Türkçe adı ("kamera").</summary>
-    public string CapabilityName => Capability switch
-    {
-        "webcam" => "kamera", "microphone" => "mikrofon", "location" => "konum", _ => Capability
-    };
+    public string CapabilityName => PrivacyWindows.Core.Capability.CapabilityCatalog.Name(Capability);
 }
 
 /// <summary>Bir programın eriştiği temizlenmiş adres (URL) özeti.</summary>
@@ -91,6 +92,8 @@ public sealed class ProgramActivity
     public long BytesOut { get; set; }
     /// <summary>İnternetten alınan bayt.</summary>
     public long BytesIn { get; set; }
+    /// <summary>Ekran KİLİTLİYKEN (kullanıcı başında değilken) internete gönderilen bayt (Faraday görünümü).</summary>
+    public long LockedBytesOut { get; set; }
     /// <summary>Yerel ağ/loopback trafiği (gönderilen + alınan).</summary>
     public long LocalBytes { get; set; }
     /// <summary>Ağ özet kaydı sayısı (bağlantı grubu).</summary>
@@ -109,6 +112,10 @@ public sealed class ProgramActivity
     public List<AccessSession> Access { get; } = [];
     /// <summary>En güncel imza kaydı (yoksa null).</summary>
     public ImageSignature? Signature { get; set; }
+    /// <summary>Kullanıcı bu programı güvenilir olarak işaretlemiş mi (analiz sırasında doldurulur).</summary>
+    public bool Trusted { get; set; }
+    /// <summary>0–100 gizlilik risk skoru (analiz sonunda hesaplanır).</summary>
+    public RiskScore Risk { get; set; } = new();
 
     /// <summary>İzleme/reklam/telemetri sınıfındaki (güncelleme hariç) farklı alan adları.</summary>
     public IEnumerable<DomainUse> TrackerDomains => Domains.Values.Where(d => d.Tracker is { IsPrivacyRelevant: true });
@@ -153,6 +160,8 @@ public sealed class ActivityReport
     public List<Finding> Findings { get; } = [];
     /// <summary>Servis sağlığı.</summary>
     public ServiceHealth Health { get; } = new();
+    /// <summary>Ekranın kilitli olduğu aralıklar (kilit hâlâ sürüyorsa bitiş DateTime.MaxValue).</summary>
+    public List<(DateTime From, DateTime To)> LockedIntervals { get; } = [];
     /// <summary>İnternete giden toplam bayt.</summary>
     public long TotalOut => Programs.Values.Sum(p => p.BytesOut);
     /// <summary>İnternetten gelen toplam bayt.</summary>

@@ -5,6 +5,9 @@ namespace PrivacyWindows.Tray;
 
 internal static class Program
 {
+    /// <summary>Kullanıcı ayarları (tepsi ve panel paylaşır; Ayarlar penceresi aynı nesneyi günceller).</summary>
+    internal static PrivacyWindows.Core.Settings.UserSettings Settings { get; } = PrivacyWindows.Core.Settings.UserSettings.Load();
+
     /// <summary>
     /// Tepsi uygulamasının girişi. Oturum başına tek örnek çalışır; ikinci açılış mevcut paneli öne getirir.
     /// İsteğe bağlı: <c>--DataDir=&lt;klasör&gt;</c> (geliştirme defteri için).
