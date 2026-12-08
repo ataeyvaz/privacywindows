@@ -27,10 +27,10 @@ internal sealed class SettingsDialog : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(520, 570);
+        ClientSize = new Size(520, Math.Min(660, Screen.FromPoint(Cursor.Position).WorkingArea.Height - 80));
         Font = new Font("Segoe UI", 9.5f);
 
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(14) };
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(14) };
         void Add(Control c, int top = 6) { c.Margin = new Padding(0, top, 0, 0); flow.Controls.Add(c); }
         void Title(string t) => Add(new Label { Text = t, AutoSize = true, Font = new Font("Segoe UI Semibold", 10.5f), ForeColor = Color.FromArgb(0x1F, 0x4E, 0x79) }, 14);
 
@@ -52,7 +52,7 @@ internal sealed class SettingsDialog : Form
         {
             Text = geo.IsLoaded ? $"GeoIP veritabanı yüklü ({geo.Count:N0} aralık)."
                 : "GeoIP veritabanı yok: ülke özelliği kapalı. Kendi \"başlangıç_ip,bitiş_ip,ÜLKE\" CSV'nizi ProgramData\\PrivacyWindows\\geoip.csv olarak koyabilirsiniz (program internetten indirmez).",
-            AutoSize = false, Width = 480, Height = 40, ForeColor = Ui.Gray
+            AutoSize = false, Width = 456, Height = 56, ForeColor = Ui.Gray
         }, 2);
 
         Title("Bildirimler (tepsi balonları)");
@@ -64,7 +64,7 @@ internal sealed class SettingsDialog : Form
         Add(new Label
         {
             Text = "Bu ayarlar yalnızca neyin vurgulanacağını belirler. İzleme servisi her zaman her şeyi kaydeder; ayarlar bilgisayarınızdan dışarı gönderilmez.",
-            AutoSize = false, Width = 480, Height = 44, ForeColor = Ui.Gray
+            AutoSize = false, Width = 456, Height = 60, ForeColor = Ui.Gray
         }, 14);
 
         var ok = new Button { Text = "Kaydet", DialogResult = DialogResult.OK, Width = 90 };

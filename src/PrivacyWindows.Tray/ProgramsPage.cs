@@ -16,6 +16,7 @@ internal sealed class ProgramsPage : UserControl
     private readonly ListView _list = Ui.NewList(("Program", 150), ("Risk", 48), ("Gönderdi", 70), ("Aldı", 70), ("Not", 110));
     private readonly RichTextBox _card = new() { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.White, BorderStyle = BorderStyle.None, Padding = new Padding(8) };
     private readonly Button _block = new() { Text = "İnternetten kes…", Dock = DockStyle.Bottom, Height = 30, Enabled = false };
+    private readonly Button _domains = new() { Text = "Alan adı engelle (telemetri/izleyici)…", Dock = DockStyle.Bottom, Height = 30 };
     private readonly Button _trust = new() { Text = "Güvenilir olarak işaretle", Dock = DockStyle.Bottom, Height = 30, Enabled = false };
     private readonly CheckBox _showIdle = new() { Text = "Kurulu ama bu dönemde çalışmayan programları da göster", Dock = DockStyle.Top, Checked = true, Padding = new Padding(4, 0, 0, 0) };
     private readonly Dictionary<string, ProgramActivity> _idle = new(StringComparer.OrdinalIgnoreCase);
@@ -36,6 +37,7 @@ internal sealed class ProgramsPage : UserControl
         split.Panel1.Controls.Add(_list);
         split.Panel1.Controls.Add(_trust);
         split.Panel1.Controls.Add(_block);
+        split.Panel1.Controls.Add(_domains);
         split.Panel1.Controls.Add(_showIdle);
         split.Panel1.Controls.Add(_filter);
         _showIdle.CheckedChanged += (_, _) => Fill();
@@ -48,6 +50,7 @@ internal sealed class ProgramsPage : UserControl
             TrustChanged?.Invoke();
         };
         _block.Click += (_, _) => ToggleBlock();
+        _domains.Click += (_, _) => BlockDomains();
         split.Panel2.Controls.Add(_card);
         Controls.Add(split);
         _filter.TextChanged += (_, _) => Fill();
@@ -146,6 +149,21 @@ internal sealed class ProgramsPage : UserControl
         var ok = FirewallBlocker.CanBlock(_selected, out _);
         _block.Enabled = ok;
         _block.Text = !ok ? "İnternetten kes… (bu program engellenemez)" : FirewallBlocker.IsBlocked(_selected) ? "İnternet erişimini yeniden AÇ…" : "İnternetten kes…";
+    }
+
+    /// <summary>Seçili programın izleyici alan adlarını (ve mevcut engelleri) listeler; işaretlenenleri hosts ile engeller (UAC).</summary>
+    private void BlockDomains()
+    {
+        var cands = _selected is not null && _report?.Programs.TryGetValue(_selected, out var pa) == true
+            ? pa.TrackerDomains.Where(d => d.IsDomain).Select(d => (d.Name, DomainBlockDialog.Describe(d))).ToList()
+            : [];
+        using var dlg = new DomainBlockDialog(cands);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var chosen = dlg.Selected.ToList();
+        if (!HostsBlocker.Apply(chosen))
+            MessageBox.Show(this, "İşlem tamamlanamadı (yönetici onayı verilmedi ya da hosts dosyası güncellenemedi).", "Alan adı engeli", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        else
+            MessageBox.Show(this, chosen.Count == 0 ? "Tüm alan adı engelleri kaldırıldı." : $"{chosen.Count} alan adı engellendi. Açık programlar önbelleğe aldıkları adresi bir süre kullanabilir; gerekirse programı yeniden başlatın.", "Alan adı engeli", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     /// <summary>Seçili programın giden bağlantısını güvenlik duvarı kuralıyla keser ya da geri açar (UAC ister).</summary>

@@ -194,6 +194,20 @@ public sealed class RiskRuleTests
     }
 
     [Fact]
+    public void Windows_gorevinin_yalniz_damgasi_degisirse_uyari_yok_ama_hedef_ya_da_baska_gorev_degisirse_var()
+    {
+        const string n = @"Microsoft\Windows\SoftwareProtectionPlatform\SvcRestartTask";
+        var a = new[] { new PrivacyWindows.Core.Persistence.PersistenceItem("task", n, @"C:\Windows\System32\sc.exe start sppsvc", "1|1") };
+        var b = new[] { new PrivacyWindows.Core.Persistence.PersistenceItem("task", n, @"C:\Windows\System32\sc.exe start sppsvc", "2|2") };
+        Assert.Empty(PrivacyWindows.Core.Persistence.PersistenceDiff.Compute(a, b));
+        var hedef = new[] { new PrivacyWindows.Core.Persistence.PersistenceItem("task", n, @"C:\Users\x\AppData\Local\Temp\z.exe", "2|2") };
+        Assert.Single(PrivacyWindows.Core.Persistence.PersistenceDiff.Compute(a, hedef));
+        var baska = new[] { new PrivacyWindows.Core.Persistence.PersistenceItem("task", "MyTask", @"C:\Program Files\a.exe", "1|1") };
+        var baska2 = new[] { new PrivacyWindows.Core.Persistence.PersistenceItem("task", "MyTask", @"C:\Program Files\a.exe", "2|2") };
+        Assert.Single(PrivacyWindows.Core.Persistence.PersistenceDiff.Compute(baska, baska2));
+    }
+
+    [Fact]
     public void Kalicilik_gecici_klasorde_UYARI_normal_konumda_Dikkat()
     {
         EvidenceEvent P(string kind, string name, string target) => Ev(kind, name, new { type = "run", name, target, previousTarget = (string?)null });

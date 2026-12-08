@@ -167,6 +167,22 @@ public static class TrackerList
         Add(T, "JetBrains", "analytics.services.jetbrains.com", "resources.jetbrains.com");
         Add(T, "Unity", "cdp.cloud.unity3d.com", "perf-events.cloud.unity3d.com");
         Add(T, "Samsung", "samsungads.com", "samsungacr.com");
+        // Gerçek defterden (2026-12) sınıflandırılamayan alanlar ve yaygın üretici/izleyici alanları
+        Add(T, "Microsoft", "default.exp-tas.com", "ecs.office.com", "activity.windows.com", "cs.dds.microsoft.com", "continuum.dds.microsoft.com",
+            "config.edge.skype.com", "exp.individual.githubcopilot.com", "win10-trt.msedge.net", "p-ring.msedge.net", "ev2-ring.msedge.net",
+            "sqm.telemetry.microsoft.com", "sqm.microsoft.com", "oca.microsoft.com", "client-office365-tas.msedge.net", "wdcp.microsoft.com", "wdcpalt.microsoft.com");
+        Add(R, "Microsoft", "arc.msn.com", "ris.api.iris.microsoft.com");
+        Add(T, "GitKraken", "otel.gitkraken.com");
+        Add(T, "Lenovo", "chifsr.lenovomm.com", "lenovomm.com");
+        Add(A, "OpenAI", "ab.chatgpt.com");
+        Add(A, "Datadog", "browser-intake-us5-datadoghq.com", "browser-intake-datadoghq.com", "browser-intake-datadoghq.eu");
+        Add(A, "HUMAN (PerimeterX)", "px-cloud.net", "px-cdn.net", "perimeterx.net");
+        Add(T, "Apple", "metrics.apple.com", "xp.apple.com", "supportmetrics.apple.com");
+        Add(A, "Baidu", "hm.baidu.com");
+        Add(A, "Alibaba", "mmstat.com");
+        Add(S, "ByteDance", "log.snssdk.com", "mon.snssdk.com");
+        Add(A, "Yandex", "metrika.yandex.ru", "metrica.yandex.com");
+        Add(A, "Google", "stats.g.doubleclick.net", "analytics.googleapis.com");
 
         Add(H, "Microsoft", "watson.microsoft.com", "watson.telemetry.microsoft.com", "oca.telemetry.microsoft.com");
         Add(H, "Sentry", "sentry.io");

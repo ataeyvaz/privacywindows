@@ -28,6 +28,7 @@ internal sealed class MainForm : Form
     private readonly Button _verify = new() { Text = "Defteri doğrula", AutoSize = true };
     private readonly Button _archive = new() { Text = "Geçmişi arşivle…", AutoSize = true };
     private readonly Button _settings = new() { Text = "Ayarlar…", AutoSize = true };
+    private readonly Button _help = new() { Text = "Yardım", AutoSize = true };
     private readonly Label _status = new() { AutoSize = true, ForeColor = Ui.Gray, Margin = new Padding(12, 8, 0, 0) };
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     private readonly OverviewPage _overview = new() { Dock = DockStyle.Fill };
@@ -60,7 +61,7 @@ internal sealed class MainForm : Form
         _period.SelectedIndex = 1;
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6), WrapContents = false };
-        top.Controls.AddRange([new Label { Text = "Dönem:", AutoSize = true, Margin = new Padding(0, 8, 4, 0) }, _period, _refresh, _verify, _archive, _settings, _status]);
+        top.Controls.AddRange([new Label { Text = "Dönem:", AutoSize = true, Margin = new Padding(0, 8, 4, 0) }, _period, _refresh, _verify, _archive, _settings, _help, _status]);
 
         void AddTab(string name, Control c) { var t = new TabPage(name) { Padding = new Padding(0) }; t.Controls.Add(c); _tabs.TabPages.Add(t); }
         AddTab("Genel Bakış", _overview);
@@ -76,6 +77,7 @@ internal sealed class MainForm : Form
         _refresh.Click += async (_, _) => await RefreshAnalysis();
         _verify.Click += (_, _) => RunVerify();
         _archive.Click += (_, _) => { using var d = new RetentionDialog(_dbPath); d.ShowDialog(this); };
+        _help.Click += (_, _) => { using var h = new HelpDialog(_dbPath); h.ShowDialog(this); };
         _settings.Click += async (_, _) =>
         {
             using var d = new SettingsDialog(Program.Settings);

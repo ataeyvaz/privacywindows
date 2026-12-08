@@ -46,6 +46,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Paneli aç", null, (_, _) => ShowPanel());
         menu.Items.Add("Ayarlar…", null, (_, _) => ShowSettings());
+        menu.Items.Add("Yardım", null, (_, _) => { using var h = new HelpDialog(_dbPath); h.ShowDialog(); });
         menu.Items.Add("Defteri doğrula", null, (_, _) => { ShowPanel(); _form?.RunVerify(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Tepsiden çık (izleme sürer)", null, (_, _) => ExitThread());

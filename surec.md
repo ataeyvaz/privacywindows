@@ -96,6 +96,19 @@ Tetik: kullanıcı Eagle Office uygulamalarını (EaglePDF, EagleViewer, Tabcel;
 - **Sınır (Windows'tan gelir):** klasik masaüstü programları için program bazlı izin YOK, tek genel anahtar var; onlar için yalnızca "programı kapat" ve "ayarı aç" sunulur. Paketli izni kapatma canlı denenmedi (gerçek bir uygulamanın izni değiştirilmedi).
 - Doğrulanmadı: bu pencerelerin görünümü (ekran görüntüsü yok).
 
+## 1g. İzleyici listesi genişletildi + alan adı engeli (2026-12-08; 129 test; yalnızca tepsi)
+- Gerçek defterdeki (30 gün) sınıflandırılamayan alanlara bakıldı; telemetri/reklam olanlar (Microsoft exp/ecs/activity/dds, Defender bulut, arc.msn, GitKraken, Lenovo, ab.chatgpt, Datadog browser-intake, PerimeterX) ile yaygın üretici alanları (Apple, Baidu, Alibaba, ByteDance, Yandex Metrika) `TrackerList`e eklendi. api.anthropic.com, whatsapp, github vb. kasıtlı olarak eklenmedi (izleyici değil).
+- **Alan adı engeli** (`HostsBlocker`, `DomainBlockDialog`, Programlar sekmesi düğmesi): hosts dosyasında "# PrivacyWindows BEGIN/END" bölümü; engelli ad 0.0.0.0 ve :: adresine gider; UAC'li ayrı PowerShell (kural 10), ad listesi katı regex'ten geçer, -EncodedCommand. Güncelleme kategorisi engellenemez. Okuma yönetici istemez; geri alma = işareti kaldırıp uygula.
+- **Sınırlar:** hosts yalnızca tam adı eşler (alt alan adı ayrı eklenir); DoH/gömülü IP kullanan program aşar; Defender bulut koruması (wdcp) engellenirse koruma zayıflar. Betik geçici hosts kopyasında doğrulandı (idempotent); gerçek UAC akışı ve pencere görünümü denenmedi.
+
+## 1h. Yardım menüsü + Ayarlar penceresi düzeltmesi (2026-12-08)
+- `HelpDialog` ("Nasıl yapılır" + "Hakkında"): panelde "Yardım" düğmesi, tepsi menüsünde "Yardım". Yalnızca gösterim. Yeni özellik eklenince bu metinler de güncellenmeli.
+- Ayarlar penceresi: içerik sığmıyordu → yükseklik ekrana göre (en çok 660), panel AutoScroll, etiket genişlikleri daraltıldı. Görsel doğrulama yapılamadı; kullanıcı baksın.
+
+## 1i. Kalıcılık gürültüsü + imza (2026-12-08; 130 test)
+- Bulgu: "Kalıcılık DEĞİŞTİ (task): SvcRestartTask" = Windows'un kendi görevi (Microsoft\Windows\SoftwareProtectionPlatform, yazar Microsoft); Windows görev dosyasını kendisi yeniden yazınca damga değişiyordu. Düzeltme: `PersistenceDiff.IsRoutineWindowsTaskRewrite` — Microsoft\Windows\ altındaki görevde yalnız damga değişir, hedef aynı ve kullanıcı-yazılabilir/betik değilse bildirilmez. Hedef değişirse ya da başka görevse hâlâ bildirilir.
+- **Düzeltme yalnızca servis güncellenince etkili olur** (mantık Core'da, servis çalıştırır). Tepsi güncellendi (Hakkında'ya imza: "Claude usta & Ata", ataeyvaz@gmail.com — kullanıcı istedi).
+
 ## 2. Sıradaki işler (öncelik sırasıyla)
 0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. Commit `1985881`, push edildi.
    - Yapılanlar: Core `Signatures/ImageSignature.cs` (ImageSignature kaydı, `SignatureStatus.Classify`, `SignatureCatalog`); `EvidenceLog.ReadByKind` + `ix_evidence_kind` indeksi; `ProcessTable.LiveImages`; Service `Signatures/AuthenticodeVerifier.cs` (WinVerifyTrust, gömülü → katalog SHA256/SHA1; iptal denetimi kapalı, yalnızca önbellek), `Signatures/SignatureMonitor.cs` (düşük öncelikli iş parçacığı, yol başına bir kez, boyut/zaman değişirse yeniden, dosya yoksa `missing`), EtwMonitor süreç başlangıcında + açılış anlık görüntüsünde kuyruğa ekler; `tests/SignatureTests.cs`.
@@ -144,6 +157,38 @@ Tetik: kullanıcı Eagle Office uygulamalarını (EaglePDF, EagleViewer, Tabcel;
 ## 5. Açık sorular / bekleyenler
 - Tepsi DB'yi nasıl okur: 2026-12-07 normal kullanıcı `mode=ro` ile okuyabildi (servis çalışırken, -shm mevcut). Servis kapalıyken denenmedi; canlı olay için named pipe yine düşünülecek.
 - Log saklama süresi / disk sınırı ve arşivleme politikası.
+
+## 5b. KARAR BEKLİYOR: HTTPS içeriğini görme (Fiddler/mitmproxy/Charles benzeri) — 2026-12-08
+**İstek (kullanıcı):** "Benim bilgisayarım, benim verim; ne çekildiğini görmek hakkım." Yasal sorun yok (kendi makinesi); asıl engel `CLAUDE.md` kural 1 (MITM/kök sertifika yok). Kural değişecekse kullanıcı karar verir. **Kod yazılmadı, kural değişmedi.**
+
+**Bu araçlar nasıl çalışır:** yerel vekil (proxy) + Windows'a kurulan kendi kök sertifikaları; her siteye anında sahte sertifika üretip şifreyi vekilde çözer, içeriği gösterir, yeniden şifreler.
+
+**Gerçekçi sınırlar**
+- Sertifika sabitleyen (pinning) programlar reddeder (WhatsApp, bankacılık vb.); Fiddler/Charles de orada çalışmaz.
+- HTTP/3 (QUIC) vekili atlar → UDP 443 kesilmeli.
+- Python/Node/Java/Firefox Windows sertifika deposunu kullanmaz; her biri için ayrı ayar.
+- Kök sertifikanın özel anahtarı çalınırsa tüm HTTPS trafiği okunabilir → azaltma: yalnızca kullanıcı deposunda güven, dışa aktarılamaz anahtar, süre sınırı, oturum bitince sertifikayı kaldırma.
+- Gövde parola/token/çerez içerir: kurcalanamaz deftere YAZILMAMALI; defterde yalnızca özet (boyut/hash), içerik ayrı, kısa ömürlü (istenirse şifreli) dosyada.
+- Kendi vekilimizi yazmak büyük iş (HTTP/1.1, HTTP/2, WebSocket); hazır kütüphane (örn. Titanium.Web.Proxy) yeni NuGet demektir → kural 7 gereği gerekçe + onay.
+
+**Seçenekler**
+- A) Denetim oturumu (öneri): seçilen program için süreli yerel vekil + geçici kullanıcı-düzeyi sertifika; oturum bitince kaldırılır; içerik ayrı dosyada, defterde yalnızca özet.
+- B) mitmproxy/Fiddler köprüsü: kuruluysa panelden "bu programı onunla başlat" + sertifika kurulum yardımı; kendi vekil yok, bağımlılık dışarıdan.
+- C) Şimdilik yapma: kural 1 aynen; mevcut URL (net.url) / alan adı / boyut izleme ile devam.
+- Önerilmez: her zaman açık, tüm trafiği çözen gözetim (risk büyük, pinning'de kırılır, yavaşlatır).
+
+**Not:** İş yerinde/başkasının verisi olan makinede (örn. müşteri verisi) içerik yakalamak ayrıca hukuki değerlendirme ister.
+
+## 5c. Atlanan / yarım kalan işler — tek yerde toplu liste (2026-12-08)
+1. ~~Servis güncellenmedi~~ **YAPILDI (2026-12-08 22:35, install-service.ps1):** kalıcılık gürültü düzeltmesi servise girdi; defter 77.717 kayıt, zincir sağlam, kalp atışı sürüyor, tepsi açık. Bir sonraki Windows görev yeniden yazımında SvcRestartTask uyarısı gelmemeli (henüz tekrarı gözlenmedi).
+2. ~~Commit/push bekliyor~~ **YAPILDI (bu tur).**
+3. **Görsel doğrulama yok:** Zaman çizelgesi, Envanter, Ayarlar, AccessDialog, DomainBlockDialog, Yardım pencereleri; ekran görüntüsü alınamadığı için yalnızca derleme/test/hatasız açılış doğrulandı. Gerçek UAC akışları (İnternetten kes, alan adı engeli) ve paketli izin kapatma canlı denenmedi.
+4. **KVKK başvuru şablonu + PDF rapor:** kullanıcı "daha sonra planlayarak" dedi.
+5. **Tepsi çökerse yeniden başlatan gözcü** (zamanlanmış görev) önerisi cevapsız.
+6. **GeoIP:** csv yok, ülke özelliği kapalı (kullanıcı koyarsa test edilecek). net.url canlıda az.
+7. **Bölüm 2'deki eski işler:** MSIX yanlış "unsigned" (a), servisin internete çıkmadığının doğrulanması (b), RAM ölçümü (c, 1), kullanıcı kovanı kaydı (2); kod imzalama sertifikası Faz 4.
+8. **Yeni izin türleri defteri büyütebilir** (izlenecek); izleyici listesi kapsamlı değil (eksik: Dell/HP/Intel/Logitech telemetrisi, OneDrive/Teams/Office gömülü servisleri vb.).
+9. **Yardım metinleri** yeni özellik eklendikçe güncellenmeli.
 
 ## 6. Araçlar ve komutlar
 | Ne | Komut / yer |

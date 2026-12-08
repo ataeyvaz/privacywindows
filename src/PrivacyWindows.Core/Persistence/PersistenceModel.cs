@@ -41,13 +41,24 @@ public static class PersistenceDiff
         foreach (var (key, item) in cur)
         {
             if (!old.TryGetValue(key, out var was)) changes.Add(new PersistenceChange("persistence.added", item, null));
-            else if (!string.Equals(was.Target, item.Target, StringComparison.OrdinalIgnoreCase) || was.Stamp != item.Stamp)
+            else if (!string.Equals(was.Target, item.Target, StringComparison.OrdinalIgnoreCase))
+                changes.Add(new PersistenceChange("persistence.changed", item, was.Target));
+            else if (was.Stamp != item.Stamp && !IsRoutineWindowsTaskRewrite(item))
                 changes.Add(new PersistenceChange("persistence.changed", item, was.Target));
         }
         foreach (var (key, item) in old)
             if (!cur.ContainsKey(key)) changes.Add(new PersistenceChange("persistence.removed", item, null));
         return changes;
     }
+
+    /// <summary>
+    /// Windows'un kendi zamanlanmış görevi (Microsoft\Windows\ altında) yalnızca dosya damgasını değiştirdi mi, hedef aynı ve güvenli mi?
+    /// Windows bu görevleri (örn. SvcRestartTask) kendi kendine yeniden yazar; hedef değişmediği sürece uyarı üretmek gürültüdür.
+    /// Hedef kullanıcının yazabildiği bir konumdaysa ya da betik çalıştırıcıysa yine bildirilir.
+    /// </summary>
+    public static bool IsRoutineWindowsTaskRewrite(PersistenceItem item) =>
+        item.Type == "task" && item.Name.StartsWith(@"Microsoft\Windows\",StringComparison.OrdinalIgnoreCase)
+        && !IsUserWritableLocation(item.Target) && !IsScriptHost(item.Target);
 
     /// <summary>Hedef yol kullanıcının yazabildiği/geçici bir konumda mı (AppData, Temp, İndirilenler, ProgramData, Public)?</summary>
     public static bool IsUserWritableLocation(string target)
