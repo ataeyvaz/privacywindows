@@ -36,10 +36,10 @@ Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışı
 | 1.4b Authenticode imza | Exe başına imzalayan + SHA-256 | `image.signature` kaydı; WinVerifyTrust + katalog (CryptCATAdmin) | 🔄 2026-12-07 kuruldu, canlı çalışıyor; MSIX düzeltmesi, ağ ve RAM kontrolü kaldı (§2 madde 0) |
 | 1.5 Tepsi + panel | Logları göster, defter doğrula | — | ⏳ |
 
-Son commit: `0173043` (kısa ömürlü süreç adları), GitHub'a push edildi · imza doğrulama kodu commit edilmedi · Testler: `dotnet test PrivacyWindows.slnx` → 43/43 geçti
+Son commit: `1985881` (imza doğrulama), GitHub'a push edildi · Testler: `dotnet test PrivacyWindows.slnx` → 43/43 geçti
 
 ## 2. Sıradaki işler (öncelik sırasıyla)
-0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. **Commit edilmedi.**
+0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. Commit `1985881`, push edildi.
    - Yapılanlar: Core `Signatures/ImageSignature.cs` (ImageSignature kaydı, `SignatureStatus.Classify`, `SignatureCatalog`); `EvidenceLog.ReadByKind` + `ix_evidence_kind` indeksi; `ProcessTable.LiveImages`; Service `Signatures/AuthenticodeVerifier.cs` (WinVerifyTrust, gömülü → katalog SHA256/SHA1; iptal denetimi kapalı, yalnızca önbellek), `Signatures/SignatureMonitor.cs` (düşük öncelikli iş parçacığı, yol başına bir kez, boyut/zaman değişirse yeniden, dosya yoksa `missing`), EtwMonitor süreç başlangıcında + açılış anlık görüntüsünde kuyruğa ekler; `tests/SignatureTests.cs`.
    - a) **MSIX yanlış "unsigned":** WhatsApp, WidgetService gibi `\WindowsApps\` exe'leri imzayı pakette taşır. Plan (kod henüz yazılmadı): unsigned + WindowsApps yolu → durum `package`, yayımcı `AppxManifest.xml` Identity@Publisher CN'den; Core'a `PackageInfo.PackageRoot/PublisherFromManifest` + test.
    - b) **İnternete çıkmadığını doğrula:** yeni servisin ilk 5 dk özetinden sonra `net.flow` içinde kaynak `PrivacyWindows.Service.exe` olmamalı (23:55'te henüz özet yazılmamıştı).
