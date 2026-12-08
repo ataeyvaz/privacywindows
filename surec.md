@@ -1,8 +1,8 @@
-# PrivacyWindows — süreç ve durum (2026-12-07)
+# PrivacyWindows — süreç ve durum (2026-12-08)
 
 Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışıyoruz, sırada ne var.
 
-## 0. Yol haritası (tek bakış) — toplam 16 iş, 8 bitti (~%50)
+## 0. Yol haritası (tek bakış) — toplam 17 iş, 11 bitti (kuruldu, canlı denemesi sürüyor)
 **Faz 0 — Altyapı** ✅ 3/3
 - [x] İskelet · [x] Kanıt defteri (hash zinciri) · [x] Açılışta başlayan servis (yeniden başlatma testi dahil)
 
@@ -13,17 +13,18 @@ Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışı
 - [~] Programın imzası (kim yayımlamış?) ← **yarım: kuruldu ve çalışıyor, 3 küçük iş kaldı (bkz. §2 madde 0)**
 - [ ] Oturum açılınca kullanıcı kovanının izlendiğini doğrula
 
-**Faz 2 — Görünür kılma (kullanıcı ne görüyor?)** ⏳ 0/3
-- [ ] Tepsi simgesi + panel (logları göster, defteri doğrula)
-- [ ] Anlık uyarı: şüpheli zincirler (ör. explorer → cmd → curl → gizli powershell = ClickFix)
-- [ ] Günlük/haftalık rapor (kim kameraya baktı, kim nereye veri gönderdi)
+**Faz 2 — Görünür kılma (kullanıcı ne görüyor?)** ✅ 3/3
+- [x] Tepsi simgesi + panel (logları göster, defteri doğrula) — kod + test hazır, **kurulum ve elle deneme bekliyor**
+- [x] Anlık uyarı: şüpheli zincirler (explorer → cmd → curl + powershell = ClickFix, Ofis→kabuk, tarayıcı→kabuk) — `ChainDetector` + serviste `AlertMonitor` (`alert.chain` kaydı); **servise kurulum bekliyor**
+- [x] Rapor (kim kameraya baktı, kim nereye veri gönderdi): panelde Rapor sekmesi, HTML, istek üzerine (Belgelerim\PrivacyWindows\). Zamanlanmış otomatik rapor yok
 
 **Faz 3 — Anlam çıkarma** ⏳ 0/2
-- [ ] Korelasyon motoru (Android'deki olay zinciri) + tracker/telemetri alan adı listesi
+- [~] Tracker/telemetri alan adı listesi ✅ (`TrackerList`, elle derlenmiş yerel liste); korelasyon motoru (olay zinciri) yalnızca süreç zinciri kadarıyla var
 - [ ] Saklama/arşiv politikası (disk sınırı, zinciri mühürleyerek arşivleme)
 
-**Faz 4 — Dağıtım** ⏳ 0/1
-- [ ] Kurulum paketi (tek tık kurulum/kaldırma) + kısa kullanım belgesi
+**Faz 4 — Dağıtım** 🔄 0/2
+- [~] Kaldırma betiği (`kaldir.bat`) — yazıldı, **henüz çalıştırılıp denenmedi**
+- [ ] Kurulum paketi + kısa kullanım belgesi (kullanıcı şimdilik yayınlamıyor)
 
 ## 1. Neredeyiz (ayrıntı)
 | İş / modül | Hedef | Yapılan | Durum |
@@ -34,9 +35,36 @@ Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışı
 | 1.1 Kamera/mikrofon/konum | ConsentStore izleme | Core: `ConsentEntry`, `ConsentDiff` (start/stop/izin/silinme/catchUp/baseline) + 8 test; Service: `ConsentStoreReader`, `RegistryChangeWatcher` (RegNotifyChangeKeyValue), `CapabilityMonitor` | ✅ 2026-12-07 canlı doğrulandı: Kamera aç → 1 sn içinde `privacy.access.start` (inUse), kapat → `stop` (20,1 sn). Servis arada yeniden kurulsa da stop doğru yakalandı, tekrar kayıt yok |
 | 1.2–1.4 Ağ + DNS + süreç (birleşik) | Tek ETW oturumu | Core: `ProcessTable`, `FlowAggregator`, `DnsAggregator`, `NetworkRecords` + `EvidenceLog.AppendBatch`; Service: `Etw/EtwMonitor`, `Etw/NativeProcess`. Kayıtlar: `process.start/stop` (tek tek), `net.flow` + `dns.query` (5 dk özet, alan adı eşlemeli), `monitor.etw.stats` (kayıp olay sayısı) | ✅ 21 test, dev'de canlı denendi; 2026-12-07 23:15 asıl servise kuruldu (`monitor.etw.start` + ilk `etw.stats` lostEvents 0, zincir sağlam). RAM ws ~52 MB (hedef 40 → ölçüp konuşulacak) |
 | 1.4b Authenticode imza | Exe başına imzalayan + SHA-256 | `image.signature` kaydı; WinVerifyTrust + katalog (CryptCATAdmin) | 🔄 2026-12-07 kuruldu, canlı çalışıyor; MSIX düzeltmesi, ağ ve RAM kontrolü kaldı (§2 madde 0) |
-| 1.5 Tepsi + panel | Logları göster, defter doğrula | — | ⏳ |
+| 1.5 Tepsi + panel | Logları göster, defter doğrula | Core: `EvidenceReader` (salt-okur: ReadRecent/ReadAfter/Verify/özet sayıları), `EventSummary` (Türkçe tek satır özet, uyarı kuralı); `EvidenceLog.DatabasePath` + statik `VerifyChain`; Tray (WinForms): `TrayApp` (3 sn'de bir yoklama, kalp atışı > 3 dk = kırmızı simge + balon, erişim/izin/silme/servis-durdu balonu), `MainForm` (kategori + arama süzgeci, canlı yeni kayıt, ham JSON + hash, arka planda zincir doğrulama, kapatınca tepsiye gizlenir); tek örnek mutex'i; `install-service.ps1` artık Tray'i Program Files\PrivacyWindows\Tray altına kurar + HKLM Run kaydı | 🔄 2026-12-08 48/48 test, Debug exe açılıp 6 sn çalıştı (ws 45 MB, çökme yok). Gerçek defterde göz kontrolü ve kurulum bekliyor |
+| 4.0 Kaldırma | Servis + tepsi + dosyalar; defter korunur | `scripts/uninstall-service.ps1` + `kaldir.bat`: işaret dosyası → servis `service.uninstall` kaydı yazar, sonra durur; Run kaydı ve Program Files silinir; defter yalnızca `-DefteriSil` + elle "SIL" onayıyla | 🔄 yazıldı, sözdizimi doğrulandı, çalıştırılmadı |
 
-Son commit: `1985881` (imza doğrulama), GitHub'a push edildi · Testler: `dotnet test PrivacyWindows.slnx` → 43/43 geçti
+Son commit: `2f9ab57` · Testler: `dotnet test PrivacyWindows.slnx` → 48/48 geçti (commit edilmemiş değişiklikler var: kaldırma betiği + tepsi)
+
+## 1b. Panel (2026-12-08, 79/79 test) — Genel Bakış · Programlar · Olaylar · Rapor
+- Core/Analysis: `ActivityAnalyzer` (program başına yükleme/indirme, alan adı sınıfı, kamera/mik. oturumları, kesinti hesabı, bulgular), `TrackerList`, `ChainDetector`, `EventExplainer` ("Ne demek?"), `ReportBuilder` (HTML). `EvidenceReader.ReadSince/LatestSignatures`.
+- Tray: `OverviewPage`, `ProgramsPage` (program kartı), `EventsPage` (ham log + açıklama), `ReportPage`; analiz arka planda, 30 sn'de bir yenilenir (24 saat ≈ 10 bin kayıt ≈ 0,8 sn).
+- Gerçek defterde göz kontrolü yapıldı (ekran görüntüsüyle). Bayrak `--show` paneli doğrudan açar (`dotnet ...Tray.dll --show`).
+- Kesinti ayrımı: başında `service.stop` varsa "duruş süresi" (bilgi), yoksa "kapanış kaydı YOK" (dikkat; uyku/hızlı başlatma da kayıt bırakmaz).
+- Mağaza (WindowsApps) paketleri "imzasız" sayılmaz (§2 madde 0a'nın analiz tarafı çözüldü; `image.signature` kaydı hâlâ `unsigned` yazıyor).
+- **2026-12-08 10:29 kuruldu** (`install-service.ps1`, yönetici RunAs): servis Running/Auto, defterde `service.stop` 10:28:58 → `service.start` 10:29:09, zincir sağlam (21.595 kayıt), heartbeat sürüyor; servis özel bellek ~19 MB (hedef < 20, sınırda — izlenecek). Tray `Program Files\PrivacyWindows\Tray` + HKLM Run kaydı; elle başlatıldı (11,6 MB). 10:22 civarında da bir stop/start çifti var (kaynağı belirsiz).
+- **Henüz doğrulanmadı:** `AlertMonitor` canlıda hiç `alert.chain` üretmedi (yalnızca birim testli); gerçek tetik görülmedi. Kullanıcı oturum kapat/aç ile tepsinin kendiliğinden açıldığını da doğrulamadı.
+- Tuzak: panel.bat/`--show` ile açılan geliştirme tepsisi pencere kapatılınca gizlenir ama ÇALIŞMAYA DEVAM eder; kurulu tepsi tek-örnek mutex'i yüzünden sessizce kapanır (exit 0). Önce `Get-CimInstance Win32_Process` ile `PrivacyWindows.Tray.dll` ara ve kapat.
+
+## 1c. Arşivleme + URL izleme (2026-12-08, 99/99 test, 11:20 kuruldu)
+**Arşivle ve mühürle (kullanıcı onayı):** `EvidenceLog.ArchiveBefore` eski kayıtları SİLMEZ; `archive\evidence-<ilk>-<son>.zip`'e taşır (kopyalarken zinciri yeniden doğrular, bozuksa durur), zip'in SHA-256'sını `archive.seal` kaydıyla zincire yazar ve seal + satır silme TEK işlemde olur; en yeni kayıt hep kalır. `VerifyChain` artık çapa destekli: id 1'den büyük başlangıç yalnızca eşleşen mühür varsa kabul edilir (başından sessiz silme yakalanır). `ArchiveVerifier` zip SHA-256 + iç zincir + arşivler arası bağlantı + eksik arşiv denetler; "Defteri doğrula" bunu da çalıştırır.
+- Tetik: `RetentionService` (serviste) — otomatik: en eski kayıt > 37 gün ise 30 günlük tam ayrıntı bırakır, defter > 500 MB ise 7 gün; 6 saatte bir bakar, açılıştan 5 dk sonra başlar. Elle: panelde "Geçmişi arşivle…" → `ProgramData\PrivacyWindows
+equestsrchive-request-*.txt` (izin: Users yalnızca yeni dosya oluşturabilir, `install-service.ps1` ayarlar) → servis FileSystemWatcher ile alır, sonucu `archive.seal/skipped/error` olarak yazar, tepsi balon gösterir.
+- Canlı doğrulandı: gerçek defterin kopyasında (26 bin kayıt) arşiv→zincir sağlam→arşiv denetimi sağlam; kurulu serviste normal kullanıcı isteği → `archive.skipped` (3650 gün, veri taşınmadı). **Gerçek defterde henüz arşivleme yapılmadı** (defter 2 günlük; ilk otomatik arşiv ~1 Ocak 2027'de beklenir). Arşivin kalıcı SİLİNMESİ yok (elle, yönetici).
+- Gözlem: şişmenin %75'i `process.start/stop`; kalp atışı %0,5.
+**URL izleme (kullanıcı onayı):** ETW'ye WinINet (olay 1007 = tam adres) ve WebIO (205 = sunucu/yol) eklendi; `UrlSanitizer` kullanıcı:parola, sorgu DEĞERLERİ, #parça, uzun rastgele yol parçalarını atar, yalnızca parametre ADLARI kalır; yerel adresler yazılmaz; içerik/gövde/başlık HİÇ toplanmaz. 5 dk özet `net.url`. Canlı denendi (http, https, WinHTTP; parola/sorgu değeri deftere girmedi).
+- **Kapsam kısmi (arayüzde de yazıyor):** yalnızca WinINet/WinHTTP kullanan programlar. Chrome/Firefox, curl.exe, PowerShell 5.1 (HttpWebRequest), .NET HttpClient, Node, BITS adresleri GÖRÜNMEZ (deneyle doğrulandı). .NET HttpClient için EventSource sağlayıcısı denenmedi (olası sonraki adım).
+- Yeni bulgular: komut yorumlayıcı doğrudan IP'ye gitti (uyarı), komut yorumlayıcı internetten adres istedi, çalıştırılabilir/komut dosyası adresi (şifresiz HTTP = dikkat); CRL/OCSP gürültüsü bulgu üretmez.
+- **Doğrulanmadı:** `RetentionDialog` penceresinin görünümü (derlendi, ekran görüntüsü alınamadı); canlı serviste `net.url` kaydı henüz yok (kurulumdan sonra ilk 5 dk özeti beklenir; test örneğinde çalıştı).
+
+## 1d. Tepsi çökmesi (2026-12-08 11:35) — düzeltildi 11:56
+- Belirti: tepsi simgesi kendiliğinden kayboldu. Servis etkilenmedi (kesintisiz çalıştı). Olay günlüğü: `.NET Runtime` ThreadStateException (WebBrowser/STA), `PrivacyWindows.Tray.exe` APPCRASH.
+- Neden: ikinci örnek ("paneli göster" sinyali) panelin oluşturulmasını thread-pool (MTA) iş parçacığına düşürüyordu (`SynchronizationContext.Current` ctor'da WinForms bağlamı değildi). Çözüm: gizli denetimin `BeginInvoke`'u; `ShowPanel` try/catch; `Application.ThreadException` + `AppDomain.UnhandledException` → `%LOCALAPPDATA%\PrivacyWindows	ray-error.log`. Yalnızca tepsi güncellendi (servise dokunulmadı); ikinci örnek yolu yeniden denendi, tepsi ayakta, panel açıldı.
+- Açık: tepsi çökerse kendini yeniden başlatan bir gözcü yok (HKLM Run yalnızca oturum açılışında çalışır). İleride: zamanlanmış görev ile yeniden başlatma düşünülebilir.
 
 ## 2. Sıradaki işler (öncelik sırasıyla)
 0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. Commit `1985881`, push edildi.
@@ -48,7 +76,7 @@ Son commit: `1985881` (imza doğrulama), GitHub'a push edildi · Testler: `dotne
    - Bitince: yol haritasında imza [x], 9/16.
 1. RAM sızıntı kontrolü: 2026-12-08'de özel çalışma kümesi ve private bytes'ı tekrar ölç (23:40 başlangıç: 10,5 / 14,2 MB). Saatlerce büyüyorsa sızıntı ara.
 2. Oturum açıldıktan sonra kullanıcı kovanının izlenmeye alındığını doğrula (açılışta `hives:1`; kovan 5 dk taramada eklenmeli ama bunu gösteren kayıt yok → kovan eklenince `monitor.capability.hive` gibi bir kayıt düşünülebilir).
-5. 1.5 Tepsi + panel.
+3. **Tepsi + panel + uyarı izleyicisi: kur ve dene.** `kur.bat` (servis yeniden kurulur, Tray eklenir) → tepsi simgesi çıkıyor mu, panel olayları gösteriyor mu, kamera açınca balon geliyor mu, "Defteri doğrula" sağlam diyor mu. Sonra `kaldir.bat` ayrı denenmeli (defter KORUNUR; ardından `kur.bat` ile geri kurulur — arada izleme kesintisi olur, `service.uninstall`/`stop`/`start` kaydı kanıt olarak kalır).
 6. Faz 2: korelasyon motoru (Android'deki olay zinciri mantığı), tracker listesi, rapor.
 
 ## 3. Çalışma sistemi (her adımda)
@@ -75,6 +103,13 @@ Son commit: `1985881` (imza doğrulama), GitHub'a push edildi · Testler: `dotne
 
 - 2026-12-07: İmza doğrulama ayrı kayıt türü `image.signature` (kaynak = exe yolu), süreç kaydına gömülmez; yol başına bir kez, boyut/zaman değişince yeniden. İnternet yok (WTD_REVOKE_NONE + WTD_CACHE_ONLY_URL_RETRIEVAL). 512 MB üstü dosyanın SHA-256'sı alınmaz.
 - 2026-12-07: Yönetici gerektiren kurulum Claude tarafından `scratchpad\kur-yonetici.ps1` ile `Start-Process -Verb RunAs` üzerinden yapılıyor; çıktı `kur.log`'a yazılır. UAC kullanıcıya sorulmadan geçebiliyor (23:48 kurulumunda kullanıcı pencere görmedi).
+
+- 2026-12-08: Saklama = "arşivle ve mühürle" (silme yok); otomatik + elle; 30 gün tam ayrıntı. Süreç kayıtları özetlenmez (zincir analizi için tam kalır). Arşiv silme servis tarafından asla yapılmaz.
+- 2026-12-08: URL izleme: yalnızca adres yolu (sorgu değerleri/parola/gövde yok). HTTPS trafiğinin içi okunmaz; MITM/kök sertifika kurulumu reddedildi (güvenliği zayıflatır).
+- 2026-12-08: Alan adı sınıflandırma listesi internetten indirilmez; elle derlenmiş yerel `TrackerList` (kullanıcı onayı). "Listede yok" = "güvenli" değil. Şüpheli zincir tespiti komut satırı olmadan yalnızca kim-kimi-başlattı bilgisine dayanır → bulgular "şüphe"dir; servis `alert.chain` yazar (kanıt defterinde kalır), tepsi balon gösterir.
+- 2026-12-08: Kaldırma da kanıttır: betik işaret dosyası (`ProgramData/PrivacyWindows/uninstall-requested`) bırakır, servis durmadan önce `service.uninstall` yazar. Kanıt defteri kaldırmada varsayılan KORUNUR; silmek ayrı bayrak + elle onay.
+- 2026-12-08: Tepsi defteri servisle konuşmadan doğrudan salt-okur SQLite (WAL) ile okur; named pipe gerekmedi (3 sn yoklama hafif). Servis sağlığı kalp atışından çıkarılır. Yeni NuGet paketi yok. Tepsi kapatma = gizle; gerçek çıkış tepsi menüsünden (izleme sürer). Tepsi HKLM Run ile oturumda açılır.
+- 2026-12-08: Kullanıcı şimdilik yayınlamayacak, kendisi kullanacak. Kod imzalama (kendi exe'mizi imzalamak) ve dağıtım paketi sonraya. Disk büyümesi ölçüldü: ~1.000 kayıt/saat, ~8 MB/gün (~3 GB/yıl) → saklama politikası acil değil.
 
 ## 5. Açık sorular / bekleyenler
 - Tepsi DB'yi nasıl okur: 2026-12-07 normal kullanıcı `mode=ro` ile okuyabildi (servis çalışırken, -shm mevcut). Servis kapalıyken denenmedi; canlı olay için named pipe yine düşünülecek.

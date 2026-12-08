@@ -2,8 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using PrivacyWindows.Core.Evidence;
 using PrivacyWindows.Service;
+using PrivacyWindows.Service.Alerts;
 using PrivacyWindows.Service.Capability;
 using PrivacyWindows.Service.Etw;
+using PrivacyWindows.Service.Retention;
 using PrivacyWindows.Service.Signatures;
 
 // Windows servisi olarak çalışır (LocalSystem, açılışta otomatik başlar).
@@ -36,6 +38,8 @@ builder.Services.AddHostedService<Worker>();            // önce: service.start 
 builder.Services.AddHostedService<CapabilityMonitor>(); // kamera / mikrofon / konum
 builder.Services.AddHostedService<EtwMonitor>();        // süreç / ağ / DNS
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SignatureMonitor>()); // exe imzaları
+builder.Services.AddHostedService<RetentionService>();   // eski kayıtları arşivle + mühürle (silmez)
+builder.Services.AddHostedService<AlertMonitor>();      // şüpheli süreç zincirleri (alert.chain)
 
 var host = builder.Build();
 host.Run();

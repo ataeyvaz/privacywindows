@@ -9,8 +9,11 @@ namespace PrivacyWindows.Core.Evidence;
 /// Hiçbir veri cihaz dışına çıkmaz. Kayıtlar güncellenmez ve silinmez;
 /// <see cref="Verify"/> zincirin bozulup bozulmadığını denetler.
 /// </summary>
-public sealed class EvidenceLog : IDisposable
+public sealed partial class EvidenceLog : IDisposable
 {
+    /// <summary>Arşivleme mühür kaydının türü (bkz. <see cref="ArchiveBefore"/>).</summary>
+    public const string SealKind = "archive.seal";
+
     /// <summary>İlk kaydın "önceki hash" değeri.</summary>
     public const string GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -24,6 +27,7 @@ public sealed class EvidenceLog : IDisposable
     /// <param name="databasePath">SQLite dosya yolu.</param>
     public EvidenceLog(string databasePath)
     {
+        DatabasePath = Path.GetFullPath(databasePath);
         _connection = new SqliteConnection($"Data Source={databasePath}");
         _connection.Open();
 
@@ -57,6 +61,9 @@ public sealed class EvidenceLog : IDisposable
             LastTimestampAtOpenUtc = new DateTime(reader.GetInt64(1), DateTimeKind.Utc);
         }
     }
+
+    /// <summary>Defter dosyasının tam yolu.</summary>
+    public string DatabasePath { get; }
 
     /// <summary>
     /// Defter açıldığında var olan son kaydın zamanı (servisin en son "görüldüğü" an).
@@ -147,27 +154,49 @@ public sealed class EvidenceLog : IDisposable
     /// Tüm zinciri baştan sona doğrular.
     /// </summary>
     /// <returns>Bozulma yoksa null; varsa ilk bozuk kaydın id'si.</returns>
-    public long? Verify()
+    public long? Verify() => VerifyChain(_connection);
+
+    /// <summary>
+    /// Verilen bağlantıdaki zinciri baştan sona doğrular (salt-okur bağlantılarda da çalışır;
+    /// tepsi uygulaması <see cref="EvidenceReader"/> üzerinden bunu kullanır).
+    /// </summary>
+    /// <returns>Bozulma yoksa null; varsa ilk bozuk kaydın id'si.</returns>
+    internal static long? VerifyChain(SqliteConnection connection)
     {
-        using var read = _connection.CreateCommand();
+        using var read = connection.CreateCommand();
         read.CommandText = "SELECT id, ts_ticks, kind, source, payload, prev_hash, hash FROM evidence ORDER BY id";
         using var reader = read.ExecuteReader();
 
-        var expectedPrev = GenesisHash;
-        long expectedId = 1;
+        // Defter başı: id 1 ise "önceki" 64 sıfır olmalı. id 1'den büyükse eski kayıtlar arşivlenmiştir;
+        // bu durumda zincirin içinde, arşivlenen son kaydın hash'ini taşıyan bir "archive.seal" kaydı bulunmalıdır
+        // (mühür zincirin parçası olduğu için sessizce silinen/uydurulan bir başlangıç yakalanır).
+        string? expectedPrev = null;
+        long expectedId = 0, firstId = 0;
+        string firstPrev = "";
+        var seals = new List<(long UpToId, string UpToHash)>();
         while (reader.Read())
         {
             var id = reader.GetInt64(0);
+            var kind = reader.GetString(2);
             var prev = reader.GetString(5);
             var hash = reader.GetString(6);
-            var recomputed = ComputeHash(prev, reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetString(4));
+            if (expectedPrev is null)
+            {
+                firstId = expectedId = id;
+                firstPrev = expectedPrev = prev;
+                if (id == 1 && prev != GenesisHash) return id;
+            }
+            var recomputed = ComputeHash(prev, reader.GetInt64(1), kind, reader.GetString(3), reader.GetString(4));
 
             // Sıra atlaması = silinmiş kayıt; prev uyuşmazlığı = araya ekleme/silme; hash uyuşmazlığı = değiştirme.
             if (id != expectedId || prev != expectedPrev || hash != recomputed) return id;
 
+            if (kind == SealKind && ArchiveSeal.TryParse(reader.GetString(4)) is { } seal) seals.Add((seal.UpToId, seal.UpToHash));
+
             expectedPrev = hash;
             expectedId++;
         }
+        if (firstId > 1 && !seals.Any(x => x.UpToId == firstId - 1 && x.UpToHash == firstPrev)) return firstId;
         return null;
     }
 
@@ -182,6 +211,10 @@ public sealed class EvidenceLog : IDisposable
             sb.Append(part.Length).Append(':').Append(part).Append('|');
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
+
+    /// <summary>Kayıt hash'ini hesaplar (arşiv doğrulayıcı ile aynı algoritma).</summary>
+    internal static string ComputeHashPublic(string prevHash, long ticks, string kind, string source, string payload) =>
+        ComputeHash(prevHash, ticks, kind, source, payload);
 
     /// <inheritdoc />
     public void Dispose() => _connection.Dispose();

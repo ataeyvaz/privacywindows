@@ -9,9 +9,10 @@ süreç olaylarını **açılıştan itibaren** izler, kurcalanamaz bir kanıt d
 kullanıcıya raporlar. Felsefe aynı: *Gözetlemeyi engelleyemiyorsan, görünür kıl.*
 
 ## Kesin kurallar (değiştirme, önce kullanıcıya sor)
-1. **Veri yerelliği:** Hiçbir kullanıcı verisi bilgisayar dışına çıkmaz. Analitik, crash reporting, bulut yok. Ağ isteği eklemeden önce sor.
+1. **Veri yerelliği (ve içerik yok):** Ağ izlemede yalnızca adres/boyut/zaman; istek GÖVDESİ, başlık, sorgu değeri, parola asla toplanmaz. HTTPS'i çözmek için MITM/kök sertifika yok.
+   Ayrıca: Hiçbir kullanıcı verisi bilgisayar dışına çıkmaz. Analitik, crash reporting, bulut yok. Ağ isteği eklemeden önce sor.
 2. **İzleme açılışta başlar:** Ana iş Windows servisinde (LocalSystem, `start= auto`), oturum açılmasını beklemez. Arayüz (tepsi/panel) izlemenin ön koşulu değildir.
-3. **Kanıt defteri yalnızca eklemelidir:** `evidence` tablosunda UPDATE/DELETE yok. Her kayıt SHA-256 zinciriyle bir öncekine bağlı. Saklama/temizlik gerekirse arşivleyip zinciri mühürle, sessizce silme.
+3. **Kanıt defteri yalnızca eklemelidir:** `evidence` tablosunda UPDATE yok; DELETE yalnızca `EvidenceLog.ArchiveBefore` içinde (eski kayıtlar önce sıkıştırılmış arşive taşınır, SHA-256'lı `archive.seal` kaydı zincire eklenir, ikisi tek işlemde). Her kayıt SHA-256 zinciriyle bir öncekine bağlı. Başka hiçbir yerde silme yok; arşiv dosyasını servis asla silmez.
 4. **Servis durması da kanıttır:** start/stop/heartbeat kayıtları kesintisiz yazılır; heartbeat boşlukları izlenmeyen süreyi gösterir.
 5. **Sistem programları da izlenir:** "Windows/Microsoft imzalı = güvenli" varsayımı yok.
 6. **Pil/kaynak dostu:** Olay tabanlı (ETW, registry bildirimi) tercih et; sık polling yapma. RAM 7,9 GB — servis hafif kalmalı.
@@ -31,10 +32,14 @@ src/PrivacyWindows.Service/         Windows servisi (Worker SDK), izleme modüll
   Etw/                              Tek ETW oturumu: süreç, ağ, DNS
 tests/PrivacyWindows.Tests/         xUnit testleri
 scripts/install-service.ps1         Yayınla + servisi kur (yönetici)
-kur.bat                             Çift tık: servisi kur/güncelle (UAC ister)
+scripts/uninstall-service.ps1       Servis + tepsi + dosyaları kaldır (defter korunur; -DefteriSil ayrı onayla)
+kur.bat / kaldir.bat                Çift tık: servisi+tepsiyi kur/güncelle · kaldır (UAC ister)
 calistir.bat                        Çift tık: geliştirme modu, ayrı dev defteri, konsolda
 ```
-Planlanan: `src/PrivacyWindows.Tray/` (tepsi + panel, servisin DB'sini salt-okur açar).
+src/PrivacyWindows.Tray/            WinForms tepsi simgesi + panel; defteri yalnızca EvidenceReader (salt-okur) ile açar
+  Core/Evidence/EvidenceReader.cs   Salt-okur okuyucu; EventSummary.cs = Türkçe özet
+  Core/Analysis/                    ActivityAnalyzer, TrackerList, ChainDetector, EventExplainer, ReportBuilder (saf mantık, testli)
+  Service/Alerts/AlertMonitor.cs    Şüpheli süreç zinciri → alert.chain kaydı
 
 ## Teknoloji ve kısıtlar
 - .NET 10 (LTS), C#. Paketler **10.0.x** hattında tutulur (11.x ile Hosting sürüm çakışması çıkıyor).

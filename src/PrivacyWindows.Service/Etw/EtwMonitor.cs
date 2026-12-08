@@ -24,6 +24,12 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
     private static readonly Guid KernelNetwork = new("7dd42a49-5329-4832-8dfd-43d979153a88");
     private static readonly Guid DnsClient = new("1c95126e-7eea-49a9-a3fe-a378b03ddb4d");
 
+    // URL izleme (şifrelemeden önceki istek adresi): yalnızca WinINet ve WinHTTP/WebIO kullanan programlar görünür.
+    // Canlı deneyle doğrulandı: WinINet 1007 = tam adres (AddressName); WebIO 205 = "sunucu/yol?sorgu" (HostName).
+    private static readonly Guid WinInet = new("43d1a55c-76d6-4f7e-995c-64c711e5cafe");
+    private static readonly Guid WebIo = new("50b3e73c-9370-461d-bb9f-26f32d68887d");
+    private const int WinInetSendRequest = 1007, WebIoNameResolution = 205;
+
     // Kernel-Network olay kimlikleri (manifestten doğrulandı).
     private const int TcpSend4 = 10, TcpRecv4 = 11, TcpConnect4 = 12;
     private const int TcpSend6 = 26, TcpRecv6 = 27, TcpConnect6 = 28;
@@ -40,6 +46,8 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
     private readonly ProcessTable _processes = new();
     private readonly FlowAggregator _flows = new();
     private readonly DnsAggregator _dns = new();
+    private readonly UrlAggregator _urls = new();
+    private readonly List<string> _urlProviders = [];
     private readonly Channel<(string Kind, string Source, string Payload)> _processRecords =
         Channel.CreateUnbounded<(string, string, string)>(new UnboundedChannelOptions { SingleReader = true });
 
@@ -86,6 +94,21 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
             return;
         }
 
+        // URL sağlayıcıları isteğe bağlıdır: açılamazlarsa ağ/DNS/süreç izleme etkilenmesin.
+        foreach (var (name, guid, ids) in new[] { ("WinINet", WinInet, WinInetSendRequest), ("WebIO", WebIo, WebIoNameResolution) })
+        {
+            try
+            {
+                session.EnableProvider(guid, TraceEventLevel.Informational, ulong.MaxValue,
+                    new TraceEventProviderOptions { EventIDsToEnable = [ids] });
+                _urlProviders.Add(name);
+            }
+            catch (Exception ex)
+            {
+                log.Append("monitor.etw.error", Source, JsonSerializer.Serialize(new { error = $"{name} URL sağlayıcısı açılamadı: {ex.Message}" }));
+            }
+        }
+
         using (session)
         {
             var existing = NativeProcess.Snapshot(_processes);
@@ -105,7 +128,7 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
             {
                 session = sessionName,
                 existingProcesses = existing,
-                providers = new[] { "Kernel-Process", "Kernel-Network", "DNS-Client" },
+                providers = new[] { "Kernel-Process", "Kernel-Network", "DNS-Client" }.Concat(_urlProviders.Select(p => p + " (URL)")).ToArray(),
                 flushMinutes = FlushInterval.TotalMinutes
             }));
             logger.LogInformation("ETW izleme başladı ({Count} süreç mevcut)", existing);
@@ -122,7 +145,7 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
                         log.Append("monitor.etw.error", Source, """{"error":"olay dongusu beklenmedik sekilde durdu"}""");
                         break; // Servis çöker gibi davranmasın; kalp atışı sürer, boşluk defterde görünür.
                     }
-                    if (DateTime.UtcNow - lastFlush >= FlushInterval || _flows.IsFull || _dns.IsFull)
+                    if (DateTime.UtcNow - lastFlush >= FlushInterval || _flows.IsFull || _dns.IsFull || _urls.IsFull)
                     {
                         lastLost = Flush(session, lastLost);
                         lastFlush = DateTime.UtcNow;
@@ -145,12 +168,14 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
     {
         try
         {
+            var urlRecords = _urls.Drain(out var urlsDropped);
             var dnsRecords = NetworkRecords.Dns(_dns.Drain());
             var flowRecords = NetworkRecords.Flows(_flows.Drain(out var loopback), _dns);
             var lost = SafeEventsLost(session);
 
-            var batch = new List<(string, string, string)>(dnsRecords.Count + flowRecords.Count + 1);
+            var batch = new List<(string, string, string)>(dnsRecords.Count + flowRecords.Count + urlRecords.Count + 1);
             batch.AddRange(dnsRecords);
+            batch.AddRange(urlRecords);
             batch.AddRange(flowRecords);
             batch.Add(("monitor.etw.stats", Source, JsonSerializer.Serialize(new
             {
@@ -160,6 +185,8 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
                 imageParseFailures = Interlocked.Exchange(ref _imageParseFailures, 0),
                 flows = flowRecords.Count,
                 dnsNames = dnsRecords.Count,
+                urls = urlRecords.Count,
+                urlsDropped,
                 loopbackBytes = loopback,
                 liveProcesses = _processes.Count,
                 final
@@ -208,6 +235,8 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
             if (e.ProviderGuid == KernelNetwork) OnNetwork(e);
             else if (e.ProviderGuid == DnsClient) OnDns(e);
             else if (e.ProviderGuid == KernelProcess) OnProcess(e);
+            else if (e.ProviderGuid == WinInet) OnUrl(e, e.PayloadByName("AddressName") as string, "wininet");
+            else if (e.ProviderGuid == WebIo) OnUrl(e, (e.PayloadByName("HostName") as string) is { } h && h.Contains('/') ? h : null, "winhttp");
         }
         catch
         {
@@ -242,6 +271,14 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
             case UdpRecv4 or UdpRecv6:
                 _flows.Add(image, pid, remote, port, Transport.Udp, 0, size, false, time); break;
         }
+    }
+
+    /// <summary>İstek adresini temizleyip toplar. Gövde/başlık okunmaz; sorgu değerleri ve gizli görünen yol parçaları atılır.</summary>
+    private void OnUrl(TraceEvent e, string? raw, string via)
+    {
+        if (UrlSanitizer.Sanitize(raw) is not { } url) return;
+        var pid = e.ProcessID;
+        _urls.Add(_processes.ImageOf(pid), pid, via, url, e.TimeStamp.ToUniversalTime());
     }
 
     private void OnDns(TraceEvent e)
