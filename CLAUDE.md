@@ -47,6 +47,7 @@ src/PrivacyWindows.Tray/            WinForms tepsi simgesi + panel; defteri yaln
   Core/Settings/UserSettings.cs     Arayüz ayarları (kullanıcı başına JSON; servisi etkilemez)
   Core/Inventory, Core/Capability/CapabilityCatalog.cs   İzin/yazılım envanteri, yetenek adları, "duyarlı" küme
   Core/Network/GeoIpDatabase.cs     Yalnızca kullanıcının koyduğu yerel CSV; internetten indirilmez
+  scripts/tray-watch-task.ps1       Tepsi gözcüsü: zamanlanmış görev (oturum açılışı + 5 dk), `--watch` ile tepsi yoksa başlatır; tray-exit.flag varsa dokunmaz
   Tray/FirewallBlocker.cs           "İnternetten kes": UAC'li güvenlik duvarı kuralı (servise yetkili kanal yok)
 
 ## Teknoloji ve kısıtlar

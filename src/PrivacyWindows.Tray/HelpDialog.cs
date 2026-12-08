@@ -61,7 +61,7 @@ internal sealed class HelpDialog : Form
         (true, "Ayarlar"),
         (false, "Gece saatleri, ekran kilitliyken kural, izlenecek ülkeler ve bildirimler. Ayarlar yalnızca neyin vurgulanacağını belirler; servis her zaman her şeyi kaydeder."),
         (true, "Pencereyi kapatırsam?"),
-        (false, "Panel tepsiye gizlenir, izleme servisi çalışmaya devam eder (servis, oturum açılmadan da çalışır). Tamamen çıkmak için tepsi simgesi → \"Tepsiden çık\" (yalnızca arayüz kapanır, izleme sürer)."),
+        (false, "Panel tepsiye gizlenir, izleme servisi çalışmaya devam eder (servis, oturum açılmadan da çalışır). Tamamen çıkmak için tepsi simgesi → \"Tepsiden çık\" (yalnızca arayüz kapanır, izleme sürer). Tepsi çökerse \"gözcü\" görevi en geç 5 dakikada sessizce yeniden başlatır; \"Tepsiden çık\" ile bilerek kapattıysan, siz yeniden açana kadar başlatmaz."),
     ];
 
     private static IEnumerable<(bool, string)> About(string dbPath)

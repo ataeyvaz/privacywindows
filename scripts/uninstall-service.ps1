@@ -28,6 +28,9 @@ if ($svc) {
 # Servis çalışmıyorsa işaret dosyası kullanılmadan kalmış olabilir.
 Remove-Item (Join-Path $data 'uninstall-requested') -ErrorAction SilentlyContinue
 
+# Tepsi gözcüsü önce kaldırılır (yoksa kapatılan tepsiyi yeniden başlatırdı).
+Unregister-ScheduledTask -TaskName 'PrivacyWindows Tray Watch' -Confirm:$false -ErrorAction SilentlyContinue
+
 # 2) Tepsi uygulaması: otomatik başlatmayı kaldır, açık olanları kapat (dosyalar kilitli kalmasın).
 if (Get-ItemProperty $runKey -Name 'PrivacyWindowsTray' -ErrorAction SilentlyContinue) {
     Remove-ItemProperty $runKey -Name 'PrivacyWindowsTray'

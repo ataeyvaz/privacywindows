@@ -19,6 +19,9 @@ if (Test-Path $stagingTray) { Remove-Item $stagingTray -Recurse -Force }
 dotnet publish "$root\src\PrivacyWindows.Tray" -c Release -r win-x64 --self-contained -o $stagingTray
 if ($LASTEXITCODE -ne 0) { throw "Tepsi uygulaması derlenemedi (kod $LASTEXITCODE). Kurulu servis değiştirilmedi." }
 
+# Gözcü geçici kaldırılır: tepsi kapatılıp dosyalar değişirken yeniden başlatıp kilitlemesin (sonda yeniden kaydedilir).
+Unregister-ScheduledTask -TaskName 'PrivacyWindows Tray Watch' -Confirm:$false -ErrorAction SilentlyContinue
+
 # 2) Eski servisi durdur ve kaldır (dosyalar kilitli kalmasın). Durma kaydı deftere yazılır.
 if (Get-Service PrivacyWindows -ErrorAction SilentlyContinue) {
     Stop-Service PrivacyWindows
@@ -43,6 +46,9 @@ Copy-Item "$stagingTray\*" "$out\Tray" -Recurse -Force
 Remove-Item $stagingTray -Recurse -Force
 # Her kullanıcı oturum açınca tepsi başlasın (izleme buna bağlı değil; servis zaten çalışır).
 Set-ItemProperty $runKey -Name 'PrivacyWindowsTray' -Value "`"$out\Tray\PrivacyWindows.Tray.exe`""
+
+# Tepsi gözcüsü: tepsi çökerse en geç 5 dakikada yeniden başlatır (bilerek kapatıldıysa dokunmaz).
+& "$PSScriptRoot	ray-watch-task.ps1"
 
 # 4) Servisi kaydet. start= auto → oturum açılmadan, açılışta başlar (LocalSystem).
 sc.exe create PrivacyWindows binPath= "`"$out\PrivacyWindows.Service.exe`"" start= auto DisplayName= "PrivacyWindows Monitor" | Out-Null

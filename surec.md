@@ -109,6 +109,13 @@ Tetik: kullanıcı Eagle Office uygulamalarını (EaglePDF, EagleViewer, Tabcel;
 - Bulgu: "Kalıcılık DEĞİŞTİ (task): SvcRestartTask" = Windows'un kendi görevi (Microsoft\Windows\SoftwareProtectionPlatform, yazar Microsoft); Windows görev dosyasını kendisi yeniden yazınca damga değişiyordu. Düzeltme: `PersistenceDiff.IsRoutineWindowsTaskRewrite` — Microsoft\Windows\ altındaki görevde yalnız damga değişir, hedef aynı ve kullanıcı-yazılabilir/betik değilse bildirilmez. Hedef değişirse ya da başka görevse hâlâ bildirilir.
 - **Düzeltme yalnızca servis güncellenince etkili olur** (mantık Core'da, servis çalıştırır). Tepsi güncellendi (Hakkında'ya imza: "Claude usta & Ata", ataeyvaz@gmail.com — kullanıcı istedi).
 
+## 1j. Tepsi gözcüsü (2026-12-08; canlı denendi)
+- **Sorun:** tepsi (WinForms) çökerse ya da Windows kapatırsa kullanıcı fark etmiyordu (izleme servisi etkilenmez ama arayüz kaybolur).
+- **Çözüm:** `scripts/tray-watch-task.ps1` → zamanlanmış görev "PrivacyWindows Tray Watch": oturum açılışında başlar, 5 dakikada bir `PrivacyWindows.Tray.exe --watch` çalıştırır; Kullanıcılar grubu, etkileşimli, düşük yetki. `install-service.ps1` kaydeder (kurulum sırasında geçici kaldırıp sonda yeniden kaydeder), `uninstall-service.ps1` kaldırır.
+- **`--watch` davranışı:** tepsi zaten çalışıyorsa sessizce çıkar (panel AÇMAZ); `tray-exit.flag` varsa (kullanıcı "Tepsiden çık" dedi) başlatmaz; yoksa tepsiyi başlatır ve tray-error.log'a "Gözcü: tepsi çalışmıyordu…" bilgi satırı yazar. Normal (elle/Run anahtarı) başlatma bilerek-çıkış işaretini siler.
+- **Canlı test:** çökme taklidi → görev tepsiyi başlattı; çalışırken ikinci tetik → tek örnek; işaret varken → başlatmadı; işaret silinince → başlattı. "Tepsiden çık" menü tıklaması elle denenmedi (kod tek satır).
+- Sınır: en fazla ~5 dk gecikme; 5 dk'lık süreç başlatma maliyeti ihmal edilebilir (kural 6).
+
 ## 2. Sıradaki işler (öncelik sırasıyla)
 0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. Commit `1985881`, push edildi.
    - Yapılanlar: Core `Signatures/ImageSignature.cs` (ImageSignature kaydı, `SignatureStatus.Classify`, `SignatureCatalog`); `EvidenceLog.ReadByKind` + `ix_evidence_kind` indeksi; `ProcessTable.LiveImages`; Service `Signatures/AuthenticodeVerifier.cs` (WinVerifyTrust, gömülü → katalog SHA256/SHA1; iptal denetimi kapalı, yalnızca önbellek), `Signatures/SignatureMonitor.cs` (düşük öncelikli iş parçacığı, yol başına bir kez, boyut/zaman değişirse yeniden, dosya yoksa `missing`), EtwMonitor süreç başlangıcında + açılış anlık görüntüsünde kuyruğa ekler; `tests/SignatureTests.cs`.
@@ -184,7 +191,7 @@ Tetik: kullanıcı Eagle Office uygulamalarını (EaglePDF, EagleViewer, Tabcel;
 2. ~~Commit/push bekliyor~~ **YAPILDI (bu tur).**
 3. **Görsel doğrulama yok:** Zaman çizelgesi, Envanter, Ayarlar, AccessDialog, DomainBlockDialog, Yardım pencereleri; ekran görüntüsü alınamadığı için yalnızca derleme/test/hatasız açılış doğrulandı. Gerçek UAC akışları (İnternetten kes, alan adı engeli) ve paketli izin kapatma canlı denenmedi.
 4. **KVKK başvuru şablonu + PDF rapor:** kullanıcı "daha sonra planlayarak" dedi.
-5. **Tepsi çökerse yeniden başlatan gözcü** (zamanlanmış görev) önerisi cevapsız.
+5. ~~Tepsi gözcüsü~~ **YAPILDI (1j).**
 6. **GeoIP:** csv yok, ülke özelliği kapalı (kullanıcı koyarsa test edilecek). net.url canlıda az.
 7. **Bölüm 2'deki eski işler:** MSIX yanlış "unsigned" (a), servisin internete çıkmadığının doğrulanması (b), RAM ölçümü (c, 1), kullanıcı kovanı kaydı (2); kod imzalama sertifikası Faz 4.
 8. **Yeni izin türleri defteri büyütebilir** (izlenecek); izleyici listesi kapsamlı değil (eksik: Dell/HP/Intel/Logitech telemetrisi, OneDrive/Teams/Office gömülü servisleri vb.).
