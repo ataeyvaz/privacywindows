@@ -44,6 +44,7 @@ public sealed class EvidenceLog : IDisposable
                 hash       TEXT    NOT NULL
             );
             CREATE INDEX IF NOT EXISTS ix_evidence_ts ON evidence(ts_ticks);
+            CREATE INDEX IF NOT EXISTS ix_evidence_kind ON evidence(kind);
             """;
         create.ExecuteNonQuery();
 
@@ -121,6 +122,24 @@ public sealed class EvidenceLog : IDisposable
             var evt = new EvidenceEvent(id, ticks, kind, source, payload, _lastHash, hash);
             _lastHash = hash;
             return evt;
+        }
+    }
+
+    /// <summary>
+    /// Belirli türdeki kayıtların kaynak ve içeriğini eskiden yeniye okur (yalnızca okuma).
+    /// Ör. servis açılışında daha önce doğrulanmış imzaları yeniden yüklemek için.
+    /// </summary>
+    public List<(string Source, string Payload)> ReadByKind(string kind)
+    {
+        lock (_writeLock)
+        {
+            using var read = _connection.CreateCommand();
+            read.CommandText = "SELECT source, payload FROM evidence WHERE kind = $kind ORDER BY id";
+            read.Parameters.AddWithValue("$kind", kind);
+            using var reader = read.ExecuteReader();
+            var list = new List<(string, string)>();
+            while (reader.Read()) list.Add((reader.GetString(0), reader.GetString(1)));
+            return list;
         }
     }
 

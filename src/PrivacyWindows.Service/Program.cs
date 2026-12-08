@@ -4,6 +4,7 @@ using PrivacyWindows.Core.Evidence;
 using PrivacyWindows.Service;
 using PrivacyWindows.Service.Capability;
 using PrivacyWindows.Service.Etw;
+using PrivacyWindows.Service.Signatures;
 
 // Windows servisi olarak çalışır (LocalSystem, açılışta otomatik başlar).
 // Konsoldan çalıştırılırsa (geliştirme, calistir.bat) normal uygulama gibi davranır.
@@ -28,10 +29,13 @@ if (!acquired)
 }
 
 builder.Services.AddSingleton(_ => new EvidenceLog(dbPath));
+// İmza doğrulayıcı hem arka plan servisi hem de EtwMonitor'un kuyruğa eklediği tek örnek olmalı.
+builder.Services.AddSingleton<SignatureMonitor>();
 
 builder.Services.AddHostedService<Worker>();            // önce: service.start ilk kayıt olsun
 builder.Services.AddHostedService<CapabilityMonitor>(); // kamera / mikrofon / konum
 builder.Services.AddHostedService<EtwMonitor>();        // süreç / ağ / DNS
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SignatureMonitor>()); // exe imzaları
 
 var host = builder.Build();
 host.Run();

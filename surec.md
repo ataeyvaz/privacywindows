@@ -2,15 +2,15 @@
 
 Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışıyoruz, sırada ne var.
 
-## 0. Yol haritası (tek bakış) — toplam 16 iş, 7 bitti (~%45)
+## 0. Yol haritası (tek bakış) — toplam 16 iş, 8 bitti (~%50)
 **Faz 0 — Altyapı** ✅ 3/3
 - [x] İskelet · [x] Kanıt defteri (hash zinciri) · [x] Açılışta başlayan servis (yeniden başlatma testi dahil)
 
-**Faz 1 — Toplama (bilgisayar ne yapıyor?)** 🔄 4/7 ← ŞU AN BURADAYIZ
+**Faz 1 — Toplama (bilgisayar ne yapıyor?)** 🔄 5/7 ← ŞU AN BURADAYIZ
 - [x] Kamera/mikrofon/konum · [x] Ağ + DNS · [x] Süreç başlat/bitir
 - [x] Kısa ömürlü süreç adları (adsız kayıt %59 → %0, 2026-12-07)
-- [ ] RAM'i hedefe indir (şu an ~52 MB, hedef < 40) ← **sıradaki**
-- [ ] Programın imzası (kim yayımlamış?)
+- [x] RAM: özel çalışma kümesi 10,5 MB (hedef < 20) — kod gerekmedi; ⏳ ertesi gün sızıntı ölçümü
+- [~] Programın imzası (kim yayımlamış?) ← **yarım: kuruldu ve çalışıyor, 3 küçük iş kaldı (bkz. §2 madde 0)**
 - [ ] Oturum açılınca kullanıcı kovanının izlendiğini doğrula
 
 **Faz 2 — Görünür kılma (kullanıcı ne görüyor?)** ⏳ 0/3
@@ -33,15 +33,21 @@ Kalıcı kurallar için `CLAUDE.md`. Bu dosya: nerede kaldık, nasıl çalışı
 | 0.3 Açılışta başlama | Windows servisi, auto start, çökerse yeniden başlat | `Worker` (start/stop/heartbeat) + `install-service.ps1` | ✅ 2026-12-07 kuruldu: Running, Auto, LocalSystem, failure=restart×3; defterde start+heartbeat, zincir sağlam; `service.stop` kaydı doğrulandı. Yeniden başlatma testi geçti (defterden doğrulandı): 18:41:43 `service.stop`, açılış 18:54:13, 18:55:49 `service.start` (bootUptime 97 sn, `hives:1` → kullanıcı kovanı henüz yüklü değil, yani oturum açılmadan önce başladı) |
 | 1.1 Kamera/mikrofon/konum | ConsentStore izleme | Core: `ConsentEntry`, `ConsentDiff` (start/stop/izin/silinme/catchUp/baseline) + 8 test; Service: `ConsentStoreReader`, `RegistryChangeWatcher` (RegNotifyChangeKeyValue), `CapabilityMonitor` | ✅ 2026-12-07 canlı doğrulandı: Kamera aç → 1 sn içinde `privacy.access.start` (inUse), kapat → `stop` (20,1 sn). Servis arada yeniden kurulsa da stop doğru yakalandı, tekrar kayıt yok |
 | 1.2–1.4 Ağ + DNS + süreç (birleşik) | Tek ETW oturumu | Core: `ProcessTable`, `FlowAggregator`, `DnsAggregator`, `NetworkRecords` + `EvidenceLog.AppendBatch`; Service: `Etw/EtwMonitor`, `Etw/NativeProcess`. Kayıtlar: `process.start/stop` (tek tek), `net.flow` + `dns.query` (5 dk özet, alan adı eşlemeli), `monitor.etw.stats` (kayıp olay sayısı) | ✅ 21 test, dev'de canlı denendi; 2026-12-07 23:15 asıl servise kuruldu (`monitor.etw.start` + ilk `etw.stats` lostEvents 0, zincir sağlam). RAM ws ~52 MB (hedef 40 → ölçüp konuşulacak) |
-| 1.4b Authenticode imza | Süreç başına imzalayan | — | ⏳ (katalog imzalı sistem dosyaları için CryptCATAdmin gerekir) |
+| 1.4b Authenticode imza | Exe başına imzalayan + SHA-256 | `image.signature` kaydı; WinVerifyTrust + katalog (CryptCATAdmin) | 🔄 2026-12-07 kuruldu, canlı çalışıyor; MSIX düzeltmesi, ağ ve RAM kontrolü kaldı (§2 madde 0) |
 | 1.5 Tepsi + panel | Logları göster, defter doğrula | — | ⏳ |
 
-Son commit: `4ce1ca4` (ETW ağ/DNS/süreç), GitHub'a push edildi · Testler: `dotnet test PrivacyWindows.slnx` → 21/21 geçti
+Son commit: `0173043` (kısa ömürlü süreç adları), GitHub'a push edildi · imza doğrulama kodu commit edilmedi · Testler: `dotnet test PrivacyWindows.slnx` → 43/43 geçti
 
 ## 2. Sıradaki işler (öncelik sırasıyla)
-1. RAM: ETW'li Release servis ws ~52 MB (eski sürüm ws 26,1 / private 9,5). Private bytes ölç; hedef aşılıyorsa TraceEvent yükünü azalt / Native AOT konuş.
+0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. **Commit edilmedi.**
+   - Yapılanlar: Core `Signatures/ImageSignature.cs` (ImageSignature kaydı, `SignatureStatus.Classify`, `SignatureCatalog`); `EvidenceLog.ReadByKind` + `ix_evidence_kind` indeksi; `ProcessTable.LiveImages`; Service `Signatures/AuthenticodeVerifier.cs` (WinVerifyTrust, gömülü → katalog SHA256/SHA1; iptal denetimi kapalı, yalnızca önbellek), `Signatures/SignatureMonitor.cs` (düşük öncelikli iş parçacığı, yol başına bir kez, boyut/zaman değişirse yeniden, dosya yoksa `missing`), EtwMonitor süreç başlangıcında + açılış anlık görüntüsünde kuyruğa ekler; `tests/SignatureTests.cs`.
+   - a) **MSIX yanlış "unsigned":** WhatsApp, WidgetService gibi `\WindowsApps\` exe'leri imzayı pakette taşır. Plan (kod henüz yazılmadı): unsigned + WindowsApps yolu → durum `package`, yayımcı `AppxManifest.xml` Identity@Publisher CN'den; Core'a `PackageInfo.PackageRoot/PublisherFromManifest` + test.
+   - b) **İnternete çıkmadığını doğrula:** yeni servisin ilk 5 dk özetinden sonra `net.flow` içinde kaynak `PrivacyWindows.Service.exe` olmamalı (23:55'te henüz özet yazılmamıştı).
+   - c) **RAM:** imza işinden sonra özel ws 15,7 / private 19,6 MB (önce 10,5 / 14,2). Hedef < 20 MB sınırda; ilk 113 dosyalık patlamadan sonra düşüyor mu ölç. Düşmüyorsa: hash akış tamponu küçült / doğrulama sonrası GC.
+   - Diğer imzasızlar gerçek: PostgreSQL, Qualcomm qcmtusvc, Teneke, scoop git shim, kendi servisimiz (kod imzalama sertifikası Faz 4'te konuşulacak).
+   - Bitince: yol haritasında imza [x], 9/16.
+1. RAM sızıntı kontrolü: 2026-12-08'de özel çalışma kümesi ve private bytes'ı tekrar ölç (23:40 başlangıç: 10,5 / 14,2 MB). Saatlerce büyüyorsa sızıntı ara.
 2. Oturum açıldıktan sonra kullanıcı kovanının izlenmeye alındığını doğrula (açılışta `hives:1`; kovan 5 dk taramada eklenmeli ama bunu gösteren kayıt yok → kovan eklenince `monitor.capability.hive` gibi bir kayıt düşünülebilir).
-3. 1.4b imza doğrulama.
 5. 1.5 Tepsi + panel.
 6. Faz 2: korelasyon motoru (Android'deki olay zinciri mantığı), tracker listesi, rapor.
 
@@ -64,6 +70,11 @@ Son commit: `4ce1ca4` (ETW ağ/DNS/süreç), GitHub'a push edildi · Testler: `d
 - 2026-12-07: Ağ/DNS paket başına deftere yazılmaz; program+uzak adres bazında 5 dk özet. Loopback yalnızca sayılır. ETW tamponu 4 MB; kayıp olay `monitor.etw.stats.lostEvents`.
 - 2026-12-07: Defter başına tek yazar (Global mutex, yol hash'i); geliştirme `--DataDir/--Instance=dev` ile ayrı defter + ayrı ETW oturumu.
 - 2026-12-07: RAM hedefi: servis boşta < 40 MB. Service csproj'de Workstation GC, ConcurrentGC kapalı, InvariantGlobalization. Ölçümler 2026-12-07: iskelet ws 38,8 / private 10 MB; +yetenek izleyici ws 41,8 / private 11,8 MB (ws'nin çoğu paylaşılan runtime sayfaları). İlk ETW modülünden sonra tekrar ölçülecek; aşarsa Native AOT (TraceEvent uyumu doğrulanmalı) konuşulur.
+
+- 2026-12-07: RAM hedefi değişti (kullanıcı onayı): ölçü **özel çalışma kümesi < 20 MB** (Görev Yöneticisi'ndeki toplam ws değil; onun ~40 MB'ı paylaşılan DLL sayfaları). ETW'li Release: ws 50,2 / özel ws 10,5 / private bytes 14,2 MB. Native AOT gereksiz.
+
+- 2026-12-07: İmza doğrulama ayrı kayıt türü `image.signature` (kaynak = exe yolu), süreç kaydına gömülmez; yol başına bir kez, boyut/zaman değişince yeniden. İnternet yok (WTD_REVOKE_NONE + WTD_CACHE_ONLY_URL_RETRIEVAL). 512 MB üstü dosyanın SHA-256'sı alınmaz.
+- 2026-12-07: Yönetici gerektiren kurulum Claude tarafından `scratchpad\kur-yonetici.ps1` ile `Start-Process -Verb RunAs` üzerinden yapılıyor; çıktı `kur.log`'a yazılır. UAC kullanıcıya sorulmadan geçebiliyor (23:48 kurulumunda kullanıcı pencere görmedi).
 
 ## 5. Açık sorular / bekleyenler
 - Tepsi DB'yi nasıl okur: 2026-12-07 normal kullanıcı `mode=ro` ile okuyabildi (servis çalışırken, -shm mevcut). Servis kapalıyken denenmedi; canlı olay için named pipe yine düşünülecek.

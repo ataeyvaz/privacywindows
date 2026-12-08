@@ -26,6 +26,9 @@ public sealed class ProcessTable
     /// <summary>Şu an tabloda bulunan canlı süreç sayısı.</summary>
     public int Count { get { lock (_lock) return _live.Count; } }
 
+    /// <summary>Çalışan süreçlerin farklı exe yolları (ör. açılışta imza doğrulamaya göndermek için).</summary>
+    public List<string> LiveImages() { lock (_lock) return [.. _live.Values.Select(p => p.Image).Distinct(StringComparer.OrdinalIgnoreCase)]; }
+
     /// <summary>Süreci ekler ya da (PID yeniden kullanıldıysa) günceller.</summary>
     public void Add(ProcessInfo info)
     {

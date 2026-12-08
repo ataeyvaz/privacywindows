@@ -7,6 +7,7 @@ using Microsoft.Diagnostics.Tracing.Session;
 using PrivacyWindows.Core.Evidence;
 using PrivacyWindows.Core.Network;
 using PrivacyWindows.Core.Processes;
+using PrivacyWindows.Service.Signatures;
 
 namespace PrivacyWindows.Service.Etw;
 
@@ -17,7 +18,7 @@ namespace PrivacyWindows.Service.Etw;
 /// 5 dakikalık pencereler halinde deftere özet olarak yazılır. Süreç olayları tek tek yazılır.
 /// Yönetici/LocalSystem yetkisi gerekir.
 /// </summary>
-public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, IConfiguration config) : BackgroundService
+public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, IConfiguration config, SignatureMonitor signatures) : BackgroundService
 {
     private static readonly Guid KernelProcess = new("22fb2cd6-0e7b-422b-a0c7-2fad1fd0e716");
     private static readonly Guid KernelNetwork = new("7dd42a49-5329-4832-8dfd-43d979153a88");
@@ -88,6 +89,7 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
         using (session)
         {
             var existing = NativeProcess.Snapshot(_processes);
+            foreach (var image in _processes.LiveImages()) signatures.Enqueue(image);
             var parser = new RegisteredTraceEventParser(session.Source);
             parser.All += OnEvent;
 
@@ -276,6 +278,7 @@ public sealed class EtwMonitor(EvidenceLog log, ILogger<EtwMonitor> logger, ICon
             var ppid = ToInt(e.PayloadByName("ParentProcessID"));
             var start = e.TimeStamp.ToUniversalTime();
             _processes.Add(new ProcessInfo(pid, image, ppid, start, string.IsNullOrEmpty(package) ? null : package));
+            signatures.Enqueue(image);
 
             _processRecords.Writer.TryWrite(("process.start", image, JsonSerializer.Serialize(new
             {
