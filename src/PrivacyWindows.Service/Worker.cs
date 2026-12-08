@@ -14,6 +14,9 @@ public sealed class Worker(EvidenceLog log, ILogger<Worker> logger) : Background
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(1);
     private const string Source = "PrivacyWindows.Service";
 
+    /// <summary>Kaldırma betiğinin veri klasörüne bıraktığı işaret dosyasının adı.</summary>
+    public const string UninstallMarkerName = "uninstall-requested";
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -40,6 +43,16 @@ public sealed class Worker(EvidenceLog log, ILogger<Worker> logger) : Background
     /// <inheritdoc />
     public override Task StopAsync(CancellationToken cancellationToken)
     {
+        // Kaldırma betiği durdurmadan önce bu işaret dosyasını bırakır: kaldırma da kanıttır,
+        // sıradan bir durmadan ayırt edilebilsin.
+        var marker = Path.Combine(Path.GetDirectoryName(log.DatabasePath)!, UninstallMarkerName);
+        if (File.Exists(marker))
+        {
+            string requestedBy;
+            try { requestedBy = File.ReadAllText(marker).Trim(); } catch { requestedBy = "?"; }
+            log.Append("service.uninstall", Source, JsonSerializer.Serialize(new { requestedBy }));
+            try { File.Delete(marker); } catch { /* bir sonraki kurulum betiği temizler */ }
+        }
         log.Append("service.stop", Source, "{}");
         return base.StopAsync(cancellationToken);
     }
