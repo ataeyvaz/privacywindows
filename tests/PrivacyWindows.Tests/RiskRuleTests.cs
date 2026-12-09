@@ -208,6 +208,33 @@ public sealed class RiskRuleTests
     }
 
     [Fact]
+    public void Gomulu_GeoIP_yuklenir_ve_bilinen_adresleri_eslestirir()
+    {
+        var db = PrivacyWindows.Core.Network.GeoIpDatabase.LoadDefault();
+        Assert.True(db.IsLoaded);
+        Assert.True(db.Count > 100_000);
+        Assert.Equal("US", db.Lookup("8.8.8.8"));
+        Assert.Null(db.Lookup("not-an-ip"));
+        Assert.Null(db.Lookup("2001:4860:4860::8888")); // IPv6 desteklenmiyor
+    }
+
+    [Fact]
+    public void GeoIP_guncelleyici_yalniz_gecerli_IPv4_satirlarini_alir_ve_adaylar_bu_ay_ile_gecen_ay()
+    {
+        var csv = "0.0.0.0,0.255.255.255,ZZ\n8.8.8.0,8.8.8.255,US\n2001:db8::,2001:db8::ffff,DE\nbozuk,satir\n1.0.1.0,1.0.3.255,cn\n";
+        using var ms = new MemoryStream();
+        using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, leaveOpen: true))
+        using (var w = new StreamWriter(gz)) w.Write(csv);
+        ms.Position = 0;
+        var lines = PrivacyWindows.Core.Network.GeoIpUpdater.FilterV4(ms);
+        Assert.Equal(["8.8.8.0,8.8.8.255,US", "1.0.1.0,1.0.3.255,CN"], lines);
+        var c = PrivacyWindows.Core.Network.GeoIpUpdater.Candidates(new DateTime(2027, 1, 15, 0, 0, 0, DateTimeKind.Utc));
+        Assert.EndsWith("dbip-country-lite-2027-01.csv.gz", c[0].AbsoluteUri);
+        Assert.EndsWith("dbip-country-lite-2026-12.csv.gz", c[1].AbsoluteUri);
+        Assert.All(c, u => Assert.Equal("https", u.Scheme));
+    }
+
+    [Fact]
     public void Kalicilik_gecici_klasorde_UYARI_normal_konumda_Dikkat()
     {
         EvidenceEvent P(string kind, string name, string target) => Ev(kind, name, new { type = "run", name, target, previousTarget = (string?)null });

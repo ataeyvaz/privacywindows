@@ -10,4 +10,8 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\geoip-v4.csv.gz" LogicalName="geoip-v4.csv.gz" />
+  </ItemGroup>
+
 </Project>

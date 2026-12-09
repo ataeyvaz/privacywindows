@@ -71,7 +71,13 @@ public sealed class UserSettings
             .Select(c => c.ToUpperInvariant()).Where(c => c.Length == 2).ToHashSet()
     };
 
-    private static readonly Lazy<Network.GeoIpDatabase> Geo = new(Network.GeoIpDatabase.LoadDefault);
+    private static volatile Lazy<Network.GeoIpDatabase> Geo = new(Network.GeoIpDatabase.LoadDefault);
+
+    /// <summary>Şu an kullanılan (önbellekteki) GeoIP veritabanı.</summary>
+    public static Network.GeoIpDatabase CurrentGeo => Geo.Value;
+
+    /// <summary>GeoIP veritabanını yeniden yükletir (kullanıcı güncelledikten sonra); sonraki analiz yeni veriyi kullanır.</summary>
+    public static void ReloadGeo() => Geo = new(Network.GeoIpDatabase.LoadDefault);
 
     /// <summary>Varsayılan dosya yolu: %LOCALAPPDATA%\PrivacyWindows\settings.json.</summary>
     public static string DefaultPath() => Path.Combine(

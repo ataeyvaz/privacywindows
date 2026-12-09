@@ -116,6 +116,12 @@ Tetik: kullanıcı Eagle Office uygulamalarını (EaglePDF, EagleViewer, Tabcel;
 - **Canlı test:** çökme taklidi → görev tepsiyi başlattı; çalışırken ikinci tetik → tek örnek; işaret varken → başlatmadı; işaret silinince → başlattı. "Tepsiden çık" menü tıklaması elle denenmedi (kod tek satır).
 - Sınır: en fazla ~5 dk gecikme; 5 dk'lık süreç başlatma maliyeti ihmal edilebilir (kural 6).
 
+## 1k. Gömülü GeoIP + "GeoIP güncelle" düğmesi (2026-12-09; 132 test)
+- **Gömülü veri:** DB-IP "IP to Country Lite" (Aralık 2026, **CC BY 4.0 → atıf zorunlu**, Hakkında'da gösterilir) yalnızca IPv4, 366.755 aralık, `Core/Resources/geoip-v4.csv.gz` (2,3 MB) gömülü kaynak. Kullanıcının `geoip.csv`'si (ProgramData ya da LocalAppData) varsa o önceliklidir. Yükleme ~1,7 sn (tek sefer, Lazy), bellek ~5 MB.
+- **Güncelle düğmesi** (Ayarlar): onay penceresi nelerin gideceğini açıkça yazar → `GeoIpUpdater.UpdateAsync`: önce bu ay sonra geçen ay dosyası (`download.db-ip.com`, HTTPS, yönlendirme kapalı, 40 MB sınırı, 90 sn), doğrulama (≥100 bin aralık, 8.8.8.8=US), ancak sonra `%LOCALAPPDATA%\PrivacyWindows\geoip.csv` yazılır (atomik); hata olursa mevcut veri aynen kalır. Otomatik güncelleme YOK. Genel "PrivacyWindows" istemci adı dışında kimlik bilgisi gönderilmez. **CLAUDE.md kural 1'e tek istisna olarak işlendi.**
+- Gerçek veride (2 gün): ABD 4977, Kanada 374, Romanya 352, Türkiye 290, **Güney Afrika 286 (Microsoft Store alan adları)**, Hollanda, Fransa, **Almanya 179**; Kazakistan yok. Güney Afrika örneği CDN/anycast sınırını gösterir: ülke, sunucunun gerçek yeri olmayabilir. IPv6 (983 akış) ülkesiz kalır; IPv6 desteği yok.
+- Doğrulanmadı: düğmeye canlı basılıp indirme (URL ve biçim curl ile doğrulandı, mantık birim testli, uçtan uca tıklama yok).
+
 ## 2. Sıradaki işler (öncelik sırasıyla)
 0. **İmza doğrulama — kaldığımız yer (2026-12-07 23:55).** Kod yazıldı, 43/43 test, servise kuruldu (23:48:55), canlı: 113 exe → 105 valid, 8 unsigned, 22 katalog imzalı, hepsinde SHA-256; ETW kayıp 0. Commit `1985881`, push edildi.
    - Yapılanlar: Core `Signatures/ImageSignature.cs` (ImageSignature kaydı, `SignatureStatus.Classify`, `SignatureCatalog`); `EvidenceLog.ReadByKind` + `ix_evidence_kind` indeksi; `ProcessTable.LiveImages`; Service `Signatures/AuthenticodeVerifier.cs` (WinVerifyTrust, gömülü → katalog SHA256/SHA1; iptal denetimi kapalı, yalnızca önbellek), `Signatures/SignatureMonitor.cs` (düşük öncelikli iş parçacığı, yol başına bir kez, boyut/zaman değişirse yeniden, dosya yoksa `missing`), EtwMonitor süreç başlangıcında + açılış anlık görüntüsünde kuyruğa ekler; `tests/SignatureTests.cs`.
@@ -192,7 +198,7 @@ Tetik: kullanıcı Eagle Office uygulamalarını (EaglePDF, EagleViewer, Tabcel;
 3. **Görsel doğrulama yok:** Zaman çizelgesi, Envanter, Ayarlar, AccessDialog, DomainBlockDialog, Yardım pencereleri; ekran görüntüsü alınamadığı için yalnızca derleme/test/hatasız açılış doğrulandı. Gerçek UAC akışları (İnternetten kes, alan adı engeli) ve paketli izin kapatma canlı denenmedi.
 4. **KVKK başvuru şablonu + PDF rapor:** kullanıcı "daha sonra planlayarak" dedi.
 5. ~~Tepsi gözcüsü~~ **YAPILDI (1j).**
-6. **GeoIP:** csv yok, ülke özelliği kapalı (kullanıcı koyarsa test edilecek). net.url canlıda az.
+6. ~~GeoIP~~ **YAPILDI (1k):** gömülü veri + güncelle düğmesi. IPv6 ülke eşleme yok. net.url canlıda az.
 7. **Bölüm 2'deki eski işler:** MSIX yanlış "unsigned" (a), servisin internete çıkmadığının doğrulanması (b), RAM ölçümü (c, 1), kullanıcı kovanı kaydı (2); kod imzalama sertifikası Faz 4.
 8. **Yeni izin türleri defteri büyütebilir** (izlenecek); izleyici listesi kapsamlı değil (eksik: Dell/HP/Intel/Logitech telemetrisi, OneDrive/Teams/Office gömülü servisleri vb.).
 9. **Yardım metinleri** yeni özellik eklendikçe güncellenmeli.

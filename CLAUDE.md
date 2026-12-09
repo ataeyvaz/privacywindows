@@ -10,7 +10,7 @@ kullanıcıya raporlar. Felsefe aynı: *Gözetlemeyi engelleyemiyorsan, görün�
 
 ## Kesin kurallar (değiştirme, önce kullanıcıya sor)
 1. **Veri yerelliği (ve içerik yok):** Ağ izlemede yalnızca adres/boyut/zaman; istek GÖVDESİ, başlık, sorgu değeri, parola asla toplanmaz. HTTPS'i çözmek için MITM/kök sertifika yok.
-   Ayrıca: Hiçbir kullanıcı verisi bilgisayar dışına çıkmaz. Analitik, crash reporting, bulut yok. Ağ isteği eklemeden önce sor.
+   Ayrıca: Hiçbir kullanıcı verisi bilgisayar dışına çıkmaz. Analitik, crash reporting, bulut yok. Ağ isteği eklemeden önce sor. **Tek izinli istisna (kullanıcı kararı, 2026-12-09):** Ayarlar'daki "GeoIP veritabanını güncelle" düğmesi, yalnızca kullanıcı basınca, onay penceresiyle db-ip.com'dan dosya indirir (`GeoIpUpdater`); otomatik/arka plan indirme YOK, kullanıcı verisi gönderilmez.
 2. **İzleme açılışta başlar:** Ana iş Windows servisinde (LocalSystem, `start= auto`), oturum açılmasını beklemez. Arayüz (tepsi/panel) izlemenin ön koşulu değildir.
 3. **Kanıt defteri yalnızca eklemelidir:** `evidence` tablosunda UPDATE yok; DELETE yalnızca `EvidenceLog.ArchiveBefore` içinde (eski kayıtlar önce sıkıştırılmış arşive taşınır, SHA-256'lı `archive.seal` kaydı zincire eklenir, ikisi tek işlemde). Her kayıt SHA-256 zinciriyle bir öncekine bağlı. Başka hiçbir yerde silme yok; arşiv dosyasını servis asla silmez.
 4. **Servis durması da kanıttır:** start/stop/heartbeat kayıtları kesintisiz yazılır; heartbeat boşlukları izlenmeyen süreyi gösterir.
@@ -46,7 +46,8 @@ src/PrivacyWindows.Tray/            WinForms tepsi simgesi + panel; defteri yaln
   Service/Persistence/              Kalıcılık: Run/Başlangıç/görev/servis farkı → persistence.* kayıtları
   Core/Settings/UserSettings.cs     Arayüz ayarları (kullanıcı başına JSON; servisi etkilemez)
   Core/Inventory, Core/Capability/CapabilityCatalog.cs   İzin/yazılım envanteri, yetenek adları, "duyarlı" küme
-  Core/Network/GeoIpDatabase.cs     Yalnızca kullanıcının koyduğu yerel CSV; internetten indirilmez
+  Core/Network/GeoIpDatabase.cs     Gömülü DB-IP Lite (CC BY 4.0, Resources/geoip-v4.csv.gz) ya da kullanıcının geoip.csv'si
+  Core/Network/GeoIpUpdater.cs      Yalnızca kullanıcı düğmeye basınca db-ip.com'dan indirir, doğrular, LocalAppData\geoip.csv yazar
   scripts/tray-watch-task.ps1       Tepsi gözcüsü: zamanlanmış görev (oturum açılışı + 5 dk), `--watch` ile tepsi yoksa başlatır; tray-exit.flag varsa dokunmaz
   Tray/FirewallBlocker.cs           "İnternetten kes": UAC'li güvenlik duvarı kuralı (servise yetkili kanal yok)
 

@@ -18,6 +18,8 @@ internal sealed class SettingsDialog : Form
     private readonly CheckBox _nService = new() { Text = "İzleme servisi durduğunda/kaldırıldığında balon göster", AutoSize = true };
     private readonly CheckBox _nArchive = new() { Text = "Arşivleme sonucunda balon göster", AutoSize = true };
     private readonly CheckBox _daily = new() { Text = "Günlük özet balonu göster, saat:", AutoSize = true };
+    private readonly Label _geoInfo = new() { AutoSize = false, Width = 456, Height = 56, ForeColor = Ui.Gray };
+    private readonly Button _geoUpdate = new() { Text = "GeoIP veritabanını güncelle (internetten indirir)…", AutoSize = true };
     private readonly NumericUpDown _dailyHour = new() { Minimum = 0, Maximum = 23, Width = 50 };
 
     public SettingsDialog(UserSettings settings)
@@ -47,13 +49,10 @@ internal sealed class SettingsDialog : Form
         var cc = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
         cc.Controls.AddRange([new Label { Text = "İzlenecek ülke kodları:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) }, _countries]);
         Add(cc);
-        var geo = PrivacyWindows.Core.Network.GeoIpDatabase.LoadDefault();
-        Add(new Label
-        {
-            Text = geo.IsLoaded ? $"GeoIP veritabanı yüklü ({geo.Count:N0} aralık)."
-                : "GeoIP veritabanı yok: ülke özelliği kapalı. Kendi \"başlangıç_ip,bitiş_ip,ÜLKE\" CSV'nizi ProgramData\\PrivacyWindows\\geoip.csv olarak koyabilirsiniz (program internetten indirmez).",
-            AutoSize = false, Width = 456, Height = 56, ForeColor = Ui.Gray
-        }, 2);
+        Add(_geoInfo, 2);
+        RefreshGeoInfo();
+        _geoUpdate.Click += async (_, _) => await UpdateGeo();
+        Add(_geoUpdate, 4);
 
         Title("Bildirimler (tepsi balonları)");
         foreach (var c in new Control[] { _nAccess, _nOnlySus, _nAlert, _nPersist, _nService, _nArchive }) Add(c, 3);
@@ -89,6 +88,38 @@ internal sealed class SettingsDialog : Form
         _from.Enabled = _to.Enabled = _night.Checked;
         _nOnlySus.Enabled = _nAccess.Checked;
         _dailyHour.Enabled = _daily.Checked;
+    }
+
+    private void RefreshGeoInfo()
+    {
+        var geo = UserSettings.CurrentGeo;
+        _geoInfo.Text = geo.IsLoaded
+            ? $"GeoIP veritabanı: {geo.Source} ({geo.Count:N0} IPv4 aralığı). Ülke bilgisi yaklaşıktır (CDN/VPN gerçek konumu gizleyebilir). Güncelleme yalnızca bu düğmeyle, sizin isteğinizle yapılır."
+            : "GeoIP veritabanı yüklenemedi: ülke özelliği kapalı.";
+    }
+
+    /// <summary>Kullanıcı onaylarsa GeoIP dosyasını indirir (tek elle başlatılan ağ isteği); sonucu gösterir.</summary>
+    private async Task UpdateGeo()
+    {
+        var msg = "Bu işlem İNTERNETE bağlanır: https://download.db-ip.com adresinden aylık \"IP to Country Lite\" dosyası (~4 MB) indirilir.\n\n" +
+                  "• Bilgisayarınızdan hiçbir veri gönderilmez; sunucu yalnızca standart bir indirme isteği (genel IP adresiniz ve \"PrivacyWindows\" adı) görür.\n" +
+                  "• Dosya doğrulanmadan kullanılmaz; hata olursa mevcut veri değişmez.\n" +
+                  "• Otomatik güncelleme yoktur; bunu yalnızca siz başlatırsınız.\n\nİndirilsin mi?";
+        if (MessageBox.Show(this, msg, "GeoIP güncelle", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        _geoUpdate.Enabled = false;
+        _geoUpdate.Text = "İndiriliyor…";
+        try
+        {
+            var r = await PrivacyWindows.Core.Network.GeoIpUpdater.UpdateAsync();
+            if (r.Ok) { UserSettings.ReloadGeo(); }
+            MessageBox.Show(this, r.Message, "GeoIP güncelle", MessageBoxButtons.OK, r.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            _geoUpdate.Text = "GeoIP veritabanını güncelle (internetten indirir)…";
+            _geoUpdate.Enabled = true;
+            RefreshGeoInfo();
+        }
     }
 
     private void Apply()
